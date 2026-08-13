@@ -2303,7 +2303,7 @@ Watch for one specific trap: `src/corpus/tokenize.ts` contains the regex `/\p{L}
 - [ ] **Step 4: Run the whole suite**
 
 Run: `make lint && make test`
-Expected: both exit 0; total test count 63
+Expected: both exit 0; total test count ≥ 63, 0 failing. The floor is the sum of the per-task counts in this plan; review passes legitimately add tests above it, so treat a higher number as healthy and only a *lower* number or any failure as a problem.
 
 - [ ] **Step 5: Commit**
 
@@ -2318,7 +2318,7 @@ git commit -m "test(kernel): enforce domain-agnostic kernel with literal-scannin
 
 All of the following must hold before Phase A is called complete:
 
-- [ ] `make lint && make test` exits 0 with 63 passing tests
+- [ ] `make lint && make test` exits 0 with ≥ 63 passing and 0 failing tests (63 is a floor, not a target — review passes add tests above it)
 - [ ] `package.json` `dependencies` is `{}`
 - [ ] `tests/domain-leak.test.ts` passes and its planted-violation test proves the gate can fail
 - [ ] `wos index build`, `wos index query --term`, `wos index query --similar`, `wos index report --format json`, `wos index report --format md` all run end to end against the fixture corpus
