@@ -1,0 +1,21 @@
+{
+  "auth": {
+    "signOut": "Sign out",
+    "signOutConfirm": "Sign out of your account?",
+    "logOutButton": "Log out",
+    "sessionExpired": "Your session expired. Sign in again to continue."
+  },
+  "errors": {
+    "timeout": "The payment gateway timed out. You have not been charged.",
+    "timeoutRetry": "The payment gateway timed out. You were not charged.",
+    "unknown": "Something went wrong."
+  },
+  "cart": {
+    "cta": { "checkout": "Proceed to checkout now and confirm" },
+    "count": "You have {count} items in your cart"
+  },
+  "onboarding": {
+    "welcome": "Welcome aboard",
+    "skip": "Skip for now"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "auth": {
+    "signOut": "Đăng xuất",
+    "signOutConfirm": "Thoát khỏi tài khoản?",
+    "logOutButton": "Thoát",
+    "sessionExpired": "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục."
+  },
+  "errors": {
+    "timeout": "Cổng thanh toán đã hết thời gian chờ. Bạn chưa bị trừ tiền.",
+    "timeoutRetry": "Cổng thanh toán hết thời gian chờ. Bạn chưa bị trừ tiền.",
+    "unknown": "Đã có lỗi xảy ra."
+  },
+  "cart": {
+    "cta": { "checkout": "Tiến hành thanh toán ngay và xác nhận" },
+    "count": "Giỏ hàng của bạn có sản phẩm"
+  },
+  "onboarding": {
+    "welcome": "Chào mừng bạn"
+  }
+}
