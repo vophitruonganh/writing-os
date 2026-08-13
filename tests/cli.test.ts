@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs, requireString, main } from '../src/cli.ts';
 
 async function captureStdout(fn: () => Promise<number>): Promise<{ exitCode: number; stdout: string }> {
@@ -60,7 +63,7 @@ test('main returns 0 and emits a help envelope for --help', async () => {
   assert.equal(envelope.command, 'help');
 });
 
-test('main returns 2 for `lint --baseline`, which is not implemented yet', async () => {
+test('main returns 2 when `lint --baseline` points at a file that does not exist', async () => {
   const { exitCode, stdout } = await captureStdout(() =>
     main([
       'lint',
@@ -73,7 +76,33 @@ test('main returns 2 for `lint --baseline`, which is not implemented yet', async
   assert.equal(exitCode, 2);
   const envelope = JSON.parse(stdout) as { verdict: string; meta: { message: string } };
   assert.equal(envelope.verdict, 'ERROR');
-  assert.match(envelope.meta.message, /--baseline is not implemented yet/);
+  assert.match(envelope.meta.message, /cannot read baseline file/);
+});
+
+test('`baseline write` followed by `lint --baseline` gates green on a fully-baselined dirty corpus', async () => {
+  const outPath = join(mkdtempSync(join(tmpdir(), 'wos-cli-baseline-')), 'lint-baseline.json');
+
+  const write = await captureStdout(() =>
+    main([
+      'baseline',
+      'write',
+      '--bindings',
+      'tests/fixtures/dirty/writing/bindings.jsonc',
+      '--out',
+      outPath,
+    ]),
+  );
+  assert.equal(write.exitCode, 0);
+  assert.ok(existsSync(outPath));
+  const writeEnvelope = JSON.parse(write.stdout) as { meta: { entries: number } };
+  assert.ok(writeEnvelope.meta.entries > 0);
+
+  const lint = await captureStdout(() =>
+    main(['lint', '--bindings', 'tests/fixtures/dirty/writing/bindings.jsonc', '--baseline', outPath]),
+  );
+  assert.equal(lint.exitCode, 0);
+  const lintEnvelope = JSON.parse(lint.stdout) as { meta: { errorCount: number } };
+  assert.equal(lintEnvelope.meta.errorCount, 0);
 });
 
 test('main returns 2 and emits an error envelope for an unknown command', async () => {

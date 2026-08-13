@@ -10,6 +10,7 @@ import { REGISTRY } from './registry.ts';
 import { loadContentPack } from './rules/content.ts';
 import type { LintTarget, Rule, RuleContext } from './types.ts';
 import { resolveSeverity } from './types.ts';
+import { applyBaseline, loadBaseline } from './baseline.ts';
 
 function buildTargets(bindings: Bindings): LintTarget[] {
   return readCorpus(bindings).map((record) => {
@@ -62,7 +63,7 @@ export function runLint(options: {
   // resolution, sorting, off-handling) against a private rule set instead
   // of the real, corpus-calibrated registry.
   rules?: Rule[];
-}): { envelope: Envelope; errorCount: number; warnCount: number } {
+}): { envelope: Envelope; errorCount: number; warnCount: number; targets: LintTarget[] } {
   const bindings = loadBindings(options.bindingsPath);
   const rules = options.rules ?? REGISTRY;
   rejectUnknownRuleIds(bindings, rules);
@@ -73,8 +74,6 @@ export function runLint(options: {
   const ctx: RuleContext = { bindings, glossary, targets, content };
 
   const findings: Finding[] = [];
-  let errorCount = 0;
-  let warnCount = 0;
   for (const rule of rules) {
     const severity = resolveSeverity(bindings, rule);
     const raw = rule.check(ctx);
@@ -86,26 +85,35 @@ export function runLint(options: {
     }
     for (const finding of raw) {
       findings.push({ ...finding, severity });
-      if (severity === 'error') errorCount++;
-      else warnCount++;
     }
   }
   findings.sort(compareFindings);
 
-  // Task 7 (baseline ratchet) adds src/lint/baseline.ts and filters
-  // `findings` against it here, recomputing errorCount/warnCount from the
-  // survivors. Task 2 only threads the configured path into meta so the
-  // envelope shape -- and the `wos lint --baseline <path>` CLI surface --
-  // are already stable when that module lands.
-  const envelope = makeEnvelope('lint', findings, {
+  // Baseline ratchet (spec §4.6): a dirty corpus adopts the gate
+  // incrementally by suppressing findings it already knew about at the time
+  // the baseline was written. Filtering here, after severities are stamped
+  // and before counts are derived, is what makes `errorCount` reflect only
+  // survivors -- a full baseline over a dirty corpus must gate green.
+  const baselinePath = options.baselinePath ?? null;
+  const survivors =
+    baselinePath === null ? findings : applyBaseline(findings, loadBaseline(baselinePath), targets);
+
+  let errorCount = 0;
+  let warnCount = 0;
+  for (const finding of survivors) {
+    if (finding.severity === 'error') errorCount++;
+    else if (finding.severity === 'warn') warnCount++;
+  }
+
+  const envelope = makeEnvelope('lint', survivors, {
     product: bindings.product,
     strings: targets.length,
     rules: rules.length,
     errorCount,
     warnCount,
     glossaryHash: glossary.hash,
-    baseline: options.baselinePath ?? null,
+    baseline: baselinePath,
   });
 
-  return { envelope, errorCount, warnCount };
+  return { envelope, errorCount, warnCount, targets };
 }

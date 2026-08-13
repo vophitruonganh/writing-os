@@ -10,6 +10,7 @@ import { buildReport, DEFAULT_MAX_CLUSTER_SIZE } from './index/report.ts';
 import { renderMarkdown } from './index/markdown.ts';
 import { compileGlossary } from './glossary/compile.ts';
 import { runLint } from './lint/run.ts';
+import { writeBaseline } from './lint/baseline.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -60,7 +61,14 @@ export async function main(argv: string[]): Promise<number> {
     if (command === '' || flags.help === true) {
       emit(
         makeEnvelope('help', [], {
-          commands: ['index build', 'index query', 'index report', 'glossary compile', 'lint'],
+          commands: [
+            'index build',
+            'index query',
+            'index report',
+            'glossary compile',
+            'lint',
+            'baseline write',
+          ],
         }),
       );
       return 0;
@@ -141,20 +149,31 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (command === 'lint') {
       const bindingsPath = requireString(flags, 'bindings');
-      // src/lint/baseline.ts (Task 7) does not exist yet: nothing suppresses
-      // findings against this path today, so accepting it and reporting it
-      // in meta.baseline would tell a reader a ratchet is in force when it
-      // is not. Refuse instead of threading a path that is never read.
-      if (flags.baseline !== undefined) {
-        throw new InputError('--baseline is not implemented yet');
-      }
-      const { envelope, errorCount } = runLint({ bindingsPath });
+      const baselinePath = flags.baseline === undefined ? undefined : requireString(flags, 'baseline');
+      const { envelope, errorCount } = runLint({ bindingsPath, baselinePath });
       emit(envelope);
       // The first kernel command that can gate a build: an `error`-severity
-      // finding exits 1, distinct from the `2` reserved for invalid input.
-      // `wos index *` above is purely informational and never does this --
-      // this is the line where `wos` stops being a reporting tool.
+      // finding surviving the baseline exits 1, distinct from the `2`
+      // reserved for invalid input. `wos index *` above is purely
+      // informational and never does this -- this is the line where `wos`
+      // stops being a reporting tool.
       return errorCount > 0 ? 1 : 0;
+    }
+    if (command === 'baseline write') {
+      const bindingsPath = requireString(flags, 'bindings');
+      const outPath = requireString(flags, 'out');
+      // No --baseline here: a baseline is written from the corpus's current,
+      // unfiltered findings -- baselining against an existing baseline would
+      // only ever narrow it, never let a ratchet start over.
+      const { envelope, targets } = runLint({ bindingsPath });
+      const baseline = writeBaseline(envelope.findings, targets, outPath);
+      emit(
+        makeEnvelope('baseline write', [], {
+          out: outPath,
+          entries: baseline.entries.length,
+        }),
+      );
+      return 0;
     }
     throw new InputError(`unknown command: ${command}`);
   } catch (error) {
