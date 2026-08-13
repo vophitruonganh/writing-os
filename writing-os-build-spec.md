@@ -168,9 +168,8 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos index report --max-cluster-size` | Chặn cụm gần trùng phình quá ngưỡng ratify được (mặc định 8) | A |
 | `wos glossary compile` | Compile chuỗi inheritance thành glossary phẳng đã resolve, kèm provenance | B |
 | `wos baseline write` | Ghi baseline từ findings hiện tại, khoá theo hash text | B |
-| `wos lint <files\|dir>` | Chạy toàn bộ linters trên strings/i18n files | B |
+| `wos lint --bindings <f>` | Chạy toàn bộ linters trên strings/i18n files | B |
 | `wos lint --baseline <f>` | Chỉ report vi phạm mới so với baseline | B |
-| `wos baseline write` | Ghi baseline từ trạng thái hiện tại | E |
 | `wos context` | In context packet cho agent, có scope theo component_type/surface | C |
 | `wos brief validate <f>` | Validate `copy-brief.json` theo schema | D |
 | `wos contract validate <f>` | Validate `copy-contract.json` | D |
@@ -206,11 +205,16 @@ fixture từ corpus thật** (Phase A cung cấp). Danh sách dưới là ứng 
   component type, không phải hằng số toàn cục** — button chặt hơn body text nhiều. Giá trị
   khởi tạo lấy từ phân phối thật đo ở Phase A, không đặt tay
 - `i18n/concatenation-trap` — string kết thúc lửng để nối chuỗi runtime (anti-pattern)
+- `i18n/duplicate-key` — cùng một key định nghĩa ở nhiều file cho cùng một locale. Không có
+  trong danh sách gốc; phát sinh khi build Phase B vì glob nhiều file cho một locale khiến
+  key trùng bị nuốt âm thầm theo kiểu last-wins
 
 **style-lint**
 - `style/en/sentence-case-button` — button EN phải sentence case
 - `style/en/no-title-case` — heading không Title Case
-- `style/*/punctuation-button` — button không kết thúc bằng dấu chấm
+- `style/en/punctuation-button` — button không kết thúc bằng dấu chấm. Đặt tên theo locale
+  cụ thể chứ không phải `style/*/`: quy tắc dấu câu cuối nút là quy ước của tiếng Anh, và
+  một rule id có wildcard thì không cấu hình severity riêng cho từng locale được
 - `style/vi/no-word-by-word` — heuristic phát hiện dịch máy word-by-word. **Vào ở mức `warn`
   bắt buộc.** Danh sách calque nằm ở data pack, sinh từ corpus Phase A, và phải đo false
   positive rate trên corpus thật trước khi cân nhắc lên `error`

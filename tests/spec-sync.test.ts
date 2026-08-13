@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { REGISTRY } from '../src/lint/registry.ts';
+
+// The spec is descriptive: every claim in it must be true of the code. Phase B
+// shipped with §4.1 describing an exit-code rule the code no longer followed,
+// and nothing caught it — every other invariant in this repo has a test, that
+// one had a checklist. These tests cover the two things that drift fastest:
+// the command table and the rule list.
+
+const SPEC = readFileSync('writing-os-build-spec.md', 'utf8');
+const CLI = readFileSync('src/cli.ts', 'utf8');
+
+// Rows of the §4.2 table look like: | `wos index build` | description | A |
+// A row may document a flag or an argument after the command words
+// (`wos lint --bindings <f>`); only the leading command words are the dispatch
+// target, so everything after them inside the backticks is ignored.
+const COMMAND_ROW = /^\|\s*`wos ([a-z]+(?: [a-z]+)?)[^`]*`\s*\|[^|]*\|\s*([A-F])\s*\|/gm;
+
+type SpecCommand = { command: string; phase: string };
+
+function specCommands(): SpecCommand[] {
+  const out: SpecCommand[] = [];
+  for (const match of SPEC.matchAll(COMMAND_ROW)) {
+    out.push({ command: match[1]!, phase: match[2]! });
+  }
+  return out;
+}
+
+function cliDispatchesCommand(command: string): boolean {
+  return CLI.includes(`command === '${command}'`);
+}
+
+test('the spec command table is not empty, so a parse failure cannot pass silently', () => {
+  assert.ok(specCommands().length >= 5, 'parsed too few commands from the spec table');
+});
+
+test('every command the spec marks as Phase A or B is dispatchable by the CLI', () => {
+  const shipped = specCommands().filter((c) => c.phase === 'A' || c.phase === 'B');
+  const missing = shipped.filter((c) => !cliDispatchesCommand(c.command));
+  assert.deepEqual(
+    missing.map((c) => `${c.command} (phase ${c.phase})`),
+    [],
+    'spec promises these commands but the CLI does not dispatch them',
+  );
+});
+
+test('every command the CLI dispatches appears in the spec command table', () => {
+  const dispatched = [...CLI.matchAll(/command === '([a-z]+(?: [a-z]+)?)'/g)].map((m) => m[1]!);
+  const documented = new Set(specCommands().map((c) => c.command));
+  const undocumented = dispatched.filter((c) => !documented.has(c));
+  assert.deepEqual(undocumented, [], 'these commands ship but are absent from the spec table');
+});
+
+test('every rule in the registry is named somewhere in the spec', () => {
+  const undocumented = REGISTRY.map((r) => r.id).filter((id) => !SPEC.includes(id));
+  assert.deepEqual(undocumented, [], 'these rules ship but the spec never mentions them');
+});
+
+test('the spec records the severity values the engine actually accepts', () => {
+  for (const value of ['error', 'warn', 'off']) {
+    assert.ok(
+      SPEC.includes(`"${value}"`),
+      `spec does not mention the "${value}" severity the engine accepts`,
+    );
+  }
+});
+
+test('the spec sync check can fail — a command absent from the spec is detected', () => {
+  const documented = new Set(specCommands().map((c) => c.command));
+  assert.ok(!documented.has('totally not a real command'));
+});
