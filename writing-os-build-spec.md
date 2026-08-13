@@ -253,7 +253,8 @@ fixture từ corpus thật** (Phase A cung cấp). Danh sách dưới là ứng 
 **Đã bỏ `system_behavior_verified`.** Boolean tự khai không phải bằng chứng. Thay bằng:
 `evidence_refs` phải không rỗng, và mỗi ref phải resolve được — hoặc là đường dẫn file tồn tại
 trong repo, hoặc khớp pattern ticket khai trong `bindings.jsonc`. Kernel kiểm sự tồn tại, không
-kiểm nội dung. Không resolve được → `BLOCKED_BY_EVIDENCE`.
+kiểm nội dung. Không resolve được → `brief validate` và `run start` từ chối với **exit 2**,
+không mở run. Xem "Timing của `BLOCKED_BY_EVIDENCE`" ở §4.5 để biết vì sao đây không phải verdict.
 
 **copy-contract.json** — sinh từ brief sau grounding:
 
@@ -315,19 +316,39 @@ là thừa nhận khoảng hở này.
 
 **Verdict rules (hard-coded trong kernel), tất cả suy ra từ artefact kernel sở hữu:**
 
-| Điều kiện | Nguồn (ai sản xuất) |
-|---|---|
-| Mọi linter pass | `lint/<n>.json` mới nhất — **kernel ghi** |
-| `repair_rounds ≤ 3` | đếm số file trong `lint/` — **kernel đếm** |
-| Mọi locale trong contract có candidate | quét `candidates/` — **kernel quét** |
-| Truncation đã kiểm | `budget.json` — **kernel tính** từ `bindings.jsonc` |
-| Glossary chưa drift | hash tính lại lúc validate, so với `meta.json.glossaryHash` — **kernel tính cả hai vế**, không đọc `contract.glossary_version` (field agent tự khai) |
-| 0 unresolved curator finding | `curator.json` — **curator nộp**, kernel chỉ đếm `status` |
-| Evidence tồn tại | resolve `evidence_refs` của brief — **kernel resolve** |
+Mỗi điều kiện có một **id ổn định** xuất hiện nguyên văn trong qualification record. Cột id là
+hợp đồng với người đọc kết quả reject, và có test chặn lệch giữa bảng này với id kernel phát ra.
+
+| Condition id | Điều kiện | Nguồn (ai sản xuất) |
+|---|---|---|
+| `manifest/intact` | Không file nào bị sửa, thiếu, hoặc lạ trong run dir | manifest — **kernel ghi và kiểm** |
+| `brief/matches-run` | File `--brief` lúc validate đúng là brief đã mở run | `meta.json.briefHash` — **kernel ghim lúc `run start`** |
+| `contract/matches-run` | File `--contract` đúng là contract đã ghim | `meta.json.contractHash` — **kernel ghim ở lần submit đầu** |
+| `lint/latest-round-clean` | Vòng lint mới nhất không còn finding mức `error` | `lint/<n>.json` — **kernel ghi** |
+| `lint/covers-current-candidates` | Báo cáo lint nói về đúng bytes candidate hiện tại | hash candidate nhúng trong báo cáo — **kernel tính** |
+| `lint/repair-rounds-within-cap` | `repair_rounds ≤ 3` | đếm file trong `lint/` — **kernel đếm** |
+| `candidates/all-contract-locales-present` | Mọi locale bắt buộc đều có candidate | `meta.json.locales` (từ brief đã validate) — **kernel ghi**, không đọc `contract.locales` |
+| `budget/checked-and-within-limit` | Truncation đã kiểm và không vượt | `budget.json` — **kernel tính** |
+| `budget/covers-current-candidates` | Báo cáo budget nói về đúng bytes candidate hiện tại | hash candidate nhúng trong báo cáo — **kernel tính** |
+| `glossary/no-drift` | Glossary chưa đổi kể từ `run start` | hash tính lại, so `meta.json.glossaryHash` — **kernel tính cả hai vế**, không đọc `contract.glossary_version` |
+| `curator/reviewed` | Curator đã thật sự nộp review | `curator.json` tồn tại — **kernel kiểm** |
+| `curator/all-resolved` | 0 finding còn `open` | `curator.json` — **curator nộp**, kernel chỉ đếm `status` |
+| `brief/evidence-resolves` | Mọi `evidence_refs` vẫn resolve được | **kernel resolve** |
+
+**Ba điều kiện dưới cùng của nhóm "matches-run" và "covers-current-candidates" tồn tại vì một
+lý do cụ thể.** Bản đầu của Phase D chỉ chống việc *sửa* bằng chứng, không chống việc *thay*
+thứ được chứng minh. Ba đường giả mạo lấy được `QUALIFIED` mà không đụng vào file nào: nộp bản
+sạch rồi nộp đè bản bẩn sau khi đã lint, khai contract ít locale hơn brief, và tráo file
+`--brief` lúc validate. Hash bảo vệ từng file, không bảo vệ mối liên hệ giữa file này với file
+kia — đó mới là chỗ verdict sống.
 
 Chỉ hai thứ đến từ ngoài kernel: candidates (text, không phải verdict input) và curator findings
-(kernel chỉ đếm số finding chưa resolve, không diễn giải nội dung). Không còn field nào agent
-tự khai mà ảnh hưởng đến verdict.
+(kernel chỉ đếm `status`, không diễn giải nội dung).
+
+**Timing của `BLOCKED_BY_EVIDENCE`.** Brief có `evidence_refs` không resolve được bị từ chối
+ngay ở `brief validate` và `run start` với **exit 2** — không có run nào được mở, nên không có
+verdict nào để phát. `BLOCKED_BY_EVIDENCE` dành cho trường hợp evidence **biến mất sau khi run
+đã mở**: lúc đó run tồn tại, và verdict là câu trả lời đúng.
 
 **Repair loop:** mỗi vòng sửa **tất cả** finding, không phải "finding tệ nhất" như v1 — với 5
 finding và cap 3 vòng thì cách của v1 không bao giờ hội tụ.
@@ -573,7 +594,7 @@ Index không tự động refresh thì mọi kết luận drift là stale — jo
 raw request
   → wos run start                    # kernel mở run directory, giữ vòng đời
   → copy-brief.json  →  wos brief validate
-                                     # evidence_refs không resolve → BLOCKED_BY_EVIDENCE
+                                     # evidence_refs không resolve → exit 2, không mở run
   → wos context --component-type <t> --surface <s>   # scope lấy từ brief, không phải run id
   → copy-contract.json  →  wos contract validate
   → @copy-writer  →  wos run submit --candidates    # mỗi locale viết độc lập
@@ -643,8 +664,8 @@ Bây giờ mới xây validator, vì đã có brief thật từ Phase C để th
 
 **DoD:** `wos delivery validate` reject được các fixture false-QUALIFIED: thiếu evidence ·
 thiếu locale · `repair_rounds > 3` · glossary drift · **agent cố ghi tay vào run directory**.
-Một request thật đi từ brief → QUALIFIED → MR. Một request thiếu evidence ra đúng
-`BLOCKED_BY_EVIDENCE`.
+Một request thật đi từ brief → QUALIFIED → MR. Một brief thiếu evidence bị chặn ở `run start`
+với exit 2; evidence biến mất **sau khi** run đã mở thì ra `BLOCKED_BY_EVIDENCE`.
 
 ### Phase E — Brownfield rollout (bật gate trên sản phẩm CŨ)
 

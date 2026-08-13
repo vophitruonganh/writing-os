@@ -11,6 +11,15 @@ import { REGISTRY } from '../src/lint/registry.ts';
 
 const SPEC = readFileSync('writing-os-build-spec.md', 'utf8');
 const CLI = readFileSync('src/cli.ts', 'utf8');
+const VERDICT = readFileSync('src/delivery/verdict.ts', 'utf8');
+
+// Verdict condition ids are the names a person reads when a delivery is
+// rejected, so a spec naming a condition the kernel does not emit sends them
+// looking for code that is not there. Phase D shipped with the spec calling one
+// `contract/glossary-drift` while the kernel emitted `glossary/no-drift`.
+function verdictConditionIds(): string[] {
+  return [...new Set([...VERDICT.matchAll(/\bid: '([a-z][a-z-]*\/[a-z-]+)'/g)].map((m) => m[1]!))].sort();
+}
 
 // Rows of the §4.2 table look like: | `wos index build` | description | A |
 // A row may document a flag or an argument after the command words
@@ -64,6 +73,22 @@ test('the spec records the severity values the engine actually accepts', () => {
       SPEC.includes(`"${value}"`),
       `spec does not mention the "${value}" severity the engine accepts`,
     );
+  }
+});
+
+test('the verdict condition list is not empty, so a parse failure cannot pass silently', () => {
+  assert.ok(verdictConditionIds().length >= 8, 'parsed too few verdict conditions');
+});
+
+test('every verdict condition the kernel emits is named in the spec', () => {
+  const undocumented = verdictConditionIds().filter((id) => !SPEC.includes(id));
+  assert.deepEqual(undocumented, [], 'these verdict conditions ship but the spec never names them');
+});
+
+test('every verdict name the kernel can emit is named in the spec', () => {
+  for (const name of ['QUALIFIED', 'DRAFT_WITH_CONCERNS', 'BLOCKED_BY_EVIDENCE']) {
+    assert.ok(VERDICT.includes(`'${name}'`), `verdict.ts no longer emits ${name}`);
+    assert.ok(SPEC.includes(name), `spec does not mention the ${name} verdict`);
   }
 });
 
