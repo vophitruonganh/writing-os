@@ -1,0 +1,18 @@
+{
+  "name": "wos",
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "bin": { "wos": "./dist/cli.js" },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/node": "^24.0.0"
+  }
+}

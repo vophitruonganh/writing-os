@@ -1,0 +1,69 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { InputError } from './errors.ts';
+import { emit, makeEnvelope } from './envelope.ts';
+
+export type ParsedArgs = {
+  positionals: string[];
+  flags: Record<string, string | boolean>;
+};
+
+export function parseArgs(argv: string[]): ParsedArgs {
+  const positionals: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (!arg.startsWith('-')) {
+      positionals.push(arg);
+      continue;
+    }
+    if (!arg.startsWith('--')) {
+      throw new InputError(`unsupported short flag: ${arg}`);
+    }
+    const body = arg.slice(2);
+    const eq = body.indexOf('=');
+    if (eq >= 0) {
+      flags[body.slice(0, eq)] = body.slice(eq + 1);
+      continue;
+    }
+    const next = argv[i + 1];
+    if (next !== undefined && !next.startsWith('--')) {
+      flags[body] = next;
+      i++;
+    } else {
+      flags[body] = true;
+    }
+  }
+  return { positionals, flags };
+}
+
+export function requireString(flags: Record<string, string | boolean>, name: string): string {
+  const value = flags[name];
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new InputError(`missing required flag: --${name}`);
+  }
+  return value;
+}
+
+export async function main(argv: string[]): Promise<number> {
+  try {
+    const { positionals, flags } = parseArgs(argv);
+    const command = positionals.join(' ');
+    if (command === '' || flags.help === true) {
+      emit(makeEnvelope('help', [], { commands: ['index build', 'index query', 'index report'] }));
+      return 0;
+    }
+    if (command === 'index build' || command === 'index query' || command === 'index report') {
+      throw new InputError(`command not implemented: ${command}`);
+    }
+    throw new InputError(`unknown command: ${command}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    emit({ command: 'error', verdict: 'ERROR', findings: [], meta: { message } });
+    return error instanceof InputError ? error.exitCode : 2;
+  }
+}
+
+if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  process.exitCode = await main(process.argv.slice(2));
+}
