@@ -1,12 +1,14 @@
-import { realpathSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { InputError } from './errors.ts';
 import { emit, makeEnvelope } from './envelope.ts';
+import { loadBindings } from './config/bindings.ts';
 import { buildIndex } from './index/build.ts';
 import { queryTerm, querySimilar } from './index/query.ts';
 import { buildReport, DEFAULT_MAX_CLUSTER_SIZE } from './index/report.ts';
 import { renderMarkdown } from './index/markdown.ts';
+import { compileGlossary } from './glossary/compile.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -55,7 +57,11 @@ export async function main(argv: string[]): Promise<number> {
     const { positionals, flags } = parseArgs(argv);
     const command = positionals.join(' ');
     if (command === '' || flags.help === true) {
-      emit(makeEnvelope('help', [], { commands: ['index build', 'index query', 'index report'] }));
+      emit(
+        makeEnvelope('help', [], {
+          commands: ['index build', 'index query', 'index report', 'glossary compile'],
+        }),
+      );
       return 0;
     }
     if (command === 'index build') {
@@ -107,6 +113,29 @@ export async function main(argv: string[]): Promise<number> {
         return 0;
       }
       emit(envelope);
+      return 0;
+    }
+    if (command === 'glossary compile') {
+      const bindings = loadBindings(requireString(flags, 'bindings'));
+      const glossary = compileGlossary(bindings);
+      if (typeof flags.out === 'string') {
+        writeFileSync(flags.out, JSON.stringify(glossary, null, 2) + '\n');
+        emit(
+          makeEnvelope('glossary compile', [], {
+            product: bindings.product,
+            hash: glossary.hash,
+            terms: glossary.terms.length,
+            out: flags.out,
+          }),
+        );
+        return 0;
+      }
+      emit(
+        makeEnvelope('glossary compile', [], {
+          product: bindings.product,
+          glossary,
+        }),
+      );
       return 0;
     }
     throw new InputError(`unknown command: ${command}`);

@@ -1,0 +1,19 @@
+// Factory-default glossary layer. Deliberately small: this is a starting
+// point every product overrides, not a dictionary to grow term by term.
+// Terms are listed out of alphabetical order on purpose — compile sorts.
+[
+  {
+    "id": "sign-out",
+    "canonical": { "en": "Sign out", "vi": "Thoát" },
+    "forbidden": { "vi": ["Log out"] },
+    "note": "the auth action that ends a session"
+  },
+  {
+    "id": "cancel",
+    "canonical": { "en": "Cancel", "vi": "Hủy" }
+  },
+  {
+    "id": "confirm",
+    "canonical": { "en": "Confirm", "vi": "Xác nhận" }
+  }
+]

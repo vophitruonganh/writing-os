@@ -10,6 +10,22 @@ test('loads the fixture bindings', () => {
   assert.deepEqual(b.locales, ['en', 'vi']);
   assert.equal(b.i18n[0]!.format, 'nested-json');
   assert.equal(b.budgets.button, 25);
+  assert.deepEqual(b.glossary.layers, []);
+});
+
+test('loads a glossary.layers array in order', () => {
+  const b = loadBindings('tests/fixtures/newproduct/writing/bindings.jsonc');
+  assert.deepEqual(b.glossary.layers, [
+    '../../../knowledge/factory/glossary.jsonc',
+    'writing/glossary.jsonc',
+  ]);
+});
+
+test('rejects glossary.layers containing a non-string', () => {
+  assert.throws(
+    () => loadBindings('tests/fixtures/bad-bindings-glossary-layers.jsonc'),
+    /glossary\.layers/,
+  );
 });
 
 test('rejects bindings with no locales', () => {

@@ -1,0 +1,14 @@
+// Product layer for the "newproduct" fixture. Overrides the factory
+// sign-out term's Vietnamese canonical (the factory default is wrong for
+// this product's tone) and adds one product-specific term.
+[
+  {
+    "id": "sign-out",
+    "canonical": { "vi": "Đăng xuất" },
+    "forbidden": { "vi": ["Thoát"] }
+  },
+  {
+    "id": "checkout",
+    "canonical": { "en": "Checkout", "vi": "Thanh toán" }
+  }
+]

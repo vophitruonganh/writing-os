@@ -5,12 +5,15 @@ import { parseJsonc } from './jsonc.ts';
 
 export type I18nSource = { path: string; format: 'flat-json' | 'nested-json' };
 
+export type GlossarySection = { layers: string[] };
+
 export type Bindings = {
   product: string;
   locales: string[];
   i18n: I18nSource[];
   componentMap: Record<string, string>;
   budgets: Record<string, number>;
+  glossary: GlossarySection;
   root: string;
 };
 
@@ -56,6 +59,7 @@ export function loadBindings(path: string): Bindings {
     i18n,
     componentMap: asStringRecord(parsed.componentMap, path, 'componentMap'),
     budgets: asNumberRecord(parsed.budgets, path, 'budgets'),
+    glossary: asGlossarySection(parsed.glossary, path),
     root: dirname(dirname(path)),
   };
 }
@@ -75,6 +79,19 @@ function asStringRecord(value: unknown, path: string, field: string): Record<str
     }
   }
   return value as Record<string, string>;
+}
+
+function asGlossarySection(value: unknown, path: string): GlossarySection {
+  if (value === undefined) return { layers: [] };
+  if (!isPlainObject(value)) {
+    throw new InputError(`${path}: glossary must be an object`);
+  }
+  const layers = value.layers;
+  if (layers === undefined) return { layers: [] };
+  if (!Array.isArray(layers) || layers.some((l) => typeof l !== 'string' || l.length === 0)) {
+    throw new InputError(`${path}: glossary.layers must be an array of non-empty strings`);
+  }
+  return { layers: [...(layers as string[])] };
 }
 
 function asNumberRecord(value: unknown, path: string, field: string): Record<string, number> {

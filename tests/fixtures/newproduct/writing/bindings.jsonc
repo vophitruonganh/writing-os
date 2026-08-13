@@ -1,0 +1,21 @@
+{
+  // Clean corpus fixture for the new product: glossary compile resolves the
+  // factory layer under the product layer here. Later Phase B tasks reuse
+  // this same bindings file as the "gate at error" i18n fixture.
+  "product": "newproduct",
+  "locales": ["en", "vi"],
+  "i18n": [
+    { "path": "locales/{locale}/*.json", "format": "nested-json" }
+  ],
+  "componentMap": {
+    "error-message": "errors.*",
+    "cta": "*.cta.*"
+  },
+  "budgets": { "button": 25, "cta": 25, "toast": 90 },
+  "glossary": {
+    "layers": [
+      "../../../knowledge/factory/glossary.jsonc",
+      "writing/glossary.jsonc"
+    ]
+  }
+}
