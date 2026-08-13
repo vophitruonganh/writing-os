@@ -12,6 +12,8 @@ import { compileGlossary } from './glossary/compile.ts';
 import { runLint } from './lint/run.ts';
 import { writeBaseline } from './lint/baseline.ts';
 import { buildContextPacket } from './context/packet.ts';
+import { validateBrief } from './delivery/brief.ts';
+import { validateContract } from './delivery/contract.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -70,6 +72,8 @@ export async function main(argv: string[]): Promise<number> {
             'lint',
             'baseline write',
             'context',
+            'brief validate',
+            'contract validate',
           ],
         }),
       );
@@ -211,6 +215,26 @@ export async function main(argv: string[]): Promise<number> {
       }
       const packet = buildContextPacket({ bindingsPath, componentType, surface, all, maxExamples });
       emit(makeEnvelope('context', [], { packet }));
+      return 0;
+    }
+    if (command === 'brief validate') {
+      const bindings = loadBindings(requireString(flags, 'bindings'));
+      const briefPath = requireString(flags, 'brief');
+      const brief = validateBrief(briefPath, bindings);
+      // Shape validation only, per spec §4.4 -- this command never gates a
+      // build, so it always exits 0 once the brief is well-formed. Whether
+      // its evidence still resolves *at delivery time* (a file could be
+      // deleted after this check) is `wos delivery validate`'s job, not
+      // this one's.
+      emit(makeEnvelope('brief validate', [], { brief }));
+      return 0;
+    }
+    if (command === 'contract validate') {
+      const bindings = loadBindings(requireString(flags, 'bindings'));
+      const briefPath = requireString(flags, 'brief');
+      const contractPath = requireString(flags, 'contract');
+      const { contract } = validateContract({ contractPath, briefPath, bindings });
+      emit(makeEnvelope('contract validate', [], { contract }));
       return 0;
     }
     throw new InputError(`unknown command: ${command}`);

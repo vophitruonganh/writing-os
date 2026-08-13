@@ -76,7 +76,13 @@ function doBuild(
   };
 }
 
-function isKnownComponentType(bindings: Bindings, componentType: string): boolean {
+// Exported for src/delivery/brief.ts: a brief's `component_type` needs the
+// exact same known/unknown judgment `wos context` already makes, and
+// re-deriving it from componentMap/componentTags/budgets a second time would
+// be the "two authorities for one value" failure this codebase treats as its
+// most dangerous class of bug (see CLAUDE.md's Go rules -- the same
+// principle applies here even though this is TypeScript).
+export function isKnownComponentType(bindings: Bindings, componentType: string): boolean {
   // `doBuild` reads `bindings.budgets[componentType]` right after this check
   // runs, treating budgets as an authority for component types -- a type the
   // product configured a budget for (but has not yet mapped or tagged) must

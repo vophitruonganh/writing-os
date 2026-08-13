@@ -49,6 +49,13 @@ export type Bindings = {
   // day one.
   soul: string | null;
   toneMatrix: string | null;
+  // Spec §7's `evidence_ref_patterns`: regex sources an `evidence_refs` entry
+  // (src/delivery/brief.ts) may match instead of resolving as a file --
+  // tickets in an external tracker have no path in the repo to point at.
+  // Declared here, not hardcoded in the validator, because which ticket
+  // system a product uses is exactly the kind of domain-specific fact
+  // bindings.jsonc exists to carry instead of src/.
+  evidenceRefPatterns: string[];
   root: string;
 };
 
@@ -99,6 +106,7 @@ export function loadBindings(path: string): Bindings {
     content: asContentSection(parsed.content, path),
     soul: asOptionalPath(parsed.soul, path, 'soul'),
     toneMatrix: asOptionalPath(parsed.toneMatrix, path, 'toneMatrix'),
+    evidenceRefPatterns: asStringArray(parsed.evidenceRefPatterns, path, 'evidenceRefPatterns'),
     root: dirname(dirname(path)),
   };
 }
@@ -195,6 +203,14 @@ function asContentSection(value: unknown, path: string): ContentSection {
     throw new InputError(`${path}: content.pack must be a non-empty string`);
   }
   return { pack };
+}
+
+function asStringArray(value: unknown, path: string, field: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string' || entry.length === 0)) {
+    throw new InputError(`${path}: ${field} must be an array of non-empty strings`);
+  }
+  return [...(value as string[])];
 }
 
 function asNumberRecord(value: unknown, path: string, field: string): Record<string, number> {

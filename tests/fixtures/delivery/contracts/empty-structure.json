@@ -1,0 +1,9 @@
+{
+  "brief_id": "brief-payment-timeout-001",
+  "structure_contract": [],
+  "length_budget": { "chars_max": 160 },
+  "tone": { "context": "error", "register": "calm-direct" },
+  "glossary_version": "sha256:fixture",
+  "locales": ["en", "vi"],
+  "forbidden": []
+}

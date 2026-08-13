@@ -1,0 +1,13 @@
+{
+  // Fixture product used by the Phase D delivery test suite.
+  "product": "fixture-delivery",
+  "locales": ["en", "vi"],
+  "i18n": [
+    { "path": "locales/{locale}/*.json", "format": "nested-json" }
+  ],
+  "componentMap": {
+    "error-message": "errors.*"
+  },
+  "budgets": { "error-message": 160 },
+  "evidenceRefPatterns": ["^ticket-\\d+$"]
+}

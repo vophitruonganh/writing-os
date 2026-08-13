@@ -18,6 +18,7 @@ function makeBindings(root: string, layers: string[]): Bindings {
     content: { pack: null },
     soul: null,
     toneMatrix: null,
+    evidenceRefPatterns: [],
     root,
   };
 }

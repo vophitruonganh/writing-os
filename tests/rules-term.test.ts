@@ -97,6 +97,7 @@ function makeBindings(): Bindings {
     content: { pack: null },
     soul: null,
     toneMatrix: null,
+    evidenceRefPatterns: [],
     root: '.',
   };
 }

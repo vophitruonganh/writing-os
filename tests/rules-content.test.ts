@@ -101,6 +101,7 @@ function makeBindings(root: string, pack: string | null): Bindings {
     content: { pack },
     soul: null,
     toneMatrix: null,
+    evidenceRefPatterns: [],
     root,
   };
 }

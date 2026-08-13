@@ -1,0 +1,13 @@
+{
+  "id": "brief-payment-timeout-005",
+  "component_type": "error-message",
+  "product": "fixture-delivery",
+  "surface": "checkout / payment step",
+  "product_truth": {
+    "what_happened": "gateway timed out after 30s",
+    "user_state": "card details entered, not yet charged",
+    "recovery_path": "retry immediately; order held for 15 minutes"
+  },
+  "locales": ["en", "fr"],
+  "evidence_refs": ["writing/evidence/payment-timeout.md"]
+}

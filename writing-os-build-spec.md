@@ -172,8 +172,8 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos lint --baseline <f>` | Chỉ report vi phạm mới so với baseline | B |
 | `wos lint --file <path>` | Lọc report còn đúng một file; lọc sau khi linter đã chạy trên toàn corpus, không lọc input, để rule cross-record (vd `i18n/missing-locale`) không mất finding | C |
 | `wos context` | In context packet cho agent, có scope theo component_type/surface | C |
-| `wos brief validate <f>` | Validate `copy-brief.json` theo schema | D |
-| `wos contract validate <f>` | Validate `copy-contract.json` | D |
+| `wos brief validate --bindings <f> --brief <f>` | Validate `copy-brief.json`: shape, component_type đã biết, locale nằm trong bindings, evidence_refs resolve được | D |
+| `wos contract validate --bindings <f> --brief <f> --contract <f>` | Validate `copy-contract.json`: shape, `brief_id` khớp brief đã validate | D |
 | `wos run start` / `wos run status` | Mở/đọc run directory — kernel sở hữu vòng đời delivery | D |
 | `wos delivery validate <run-id>` | Emit verdict từ artefact trong run directory | D |
 
