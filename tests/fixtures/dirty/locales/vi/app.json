@@ -20,5 +20,13 @@
     "signOutForbidden": "Thoát khỏi tài khoản của bạn",
     "signOutCanonical": "Đăng xuất khỏi hệ thống",
     "signOutSubstringSafe": "Hệ thống sẽ thoátkhỏi tự động"
+  },
+  "style": {
+    "sentenceCase": "Lưu thay đổi",
+    "sentenceCaseClean": "Lưu thay đổi",
+    "acronym": "Xuất ra PDF",
+    "placeholder": "Lưu {count} mục",
+    "punctuation": "Lưu thay đổi",
+    "localeGuard": "Xóa Ngay"
   }
 }

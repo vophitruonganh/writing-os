@@ -9,7 +9,7 @@
   "i18n": [
     { "path": "locales/{locale}/*.json", "format": "nested-json" }
   ],
-  "componentMap": { "label": "length.*" },
+  "componentMap": { "label": "length.*", "button": "style.*" },
   "budgets": { "label": 15 },
   "glossary": {
     "layers": [

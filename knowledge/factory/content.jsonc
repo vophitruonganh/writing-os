@@ -8,5 +8,6 @@
 // phrase from here.
 {
   "placeholderMarkers": ["lorem ipsum", "TODO", "TBD", "FIXME", "xxx", "[placeholder]"],
-  "bannedPhrases": { "en": ["click here"], "vi": [] }
+  "bannedPhrases": { "en": ["click here"], "vi": [] },
+  "styleGroups": { "buttonLike": ["button", "cta"] }
 }

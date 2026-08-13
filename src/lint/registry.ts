@@ -5,6 +5,7 @@ import {
   missingVariableRule,
 } from './rules/i18n.ts';
 import { overBudgetRule } from './rules/length.ts';
+import { punctuationButtonRule, sentenceCaseButtonRule } from './rules/style-en.ts';
 import { canonicalCasingRule, forbiddenSynonymRule } from './rules/term.ts';
 import type { Rule } from './types.ts';
 
@@ -24,6 +25,8 @@ export const REGISTRY: Rule[] = [
   missingLocaleRule,
   missingVariableRule,
   overBudgetRule,
+  punctuationButtonRule,
+  sentenceCaseButtonRule,
   canonicalCasingRule,
   forbiddenSynonymRule,
 ];

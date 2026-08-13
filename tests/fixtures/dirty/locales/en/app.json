@@ -27,5 +27,13 @@
     "signOutCanonical": "Sign out",
     "signOutCasing": "sign out now",
     "forbiddenGuardEnglish": "Thoát is a Vietnamese word, not an English one"
+  },
+  "style": {
+    "sentenceCase": "Save Changes",
+    "sentenceCaseClean": "Save changes",
+    "acronym": "Export to PDF",
+    "placeholder": "Save {count} items",
+    "punctuation": "Save changes.",
+    "localeGuard": "Continue"
   }
 }
