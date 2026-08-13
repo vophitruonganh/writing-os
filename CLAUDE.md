@@ -8,11 +8,11 @@
 
 ## Current state
 
-Phase A is complete: `wos index build | query | report` run against a fixture corpus, 102 tests, lint clean.
+Phases A through C are complete: `wos index build | query | report`, `wos glossary compile`, five lint rule families plus `wos lint --baseline`, `wos context`, `wos lint --file`, and the full Claude Code plugin (two agents, three skills, a `PostToolUse` hook, `/copy-learn`). 262 tests, lint clean.
 
-Phase A is **not** closed against the spec's real Definition of Done, which requires a report a PO/UX can ratify in one sitting on a **real** product corpus. That needs a pilot repo path, which nobody has supplied yet. Everything proven so far is proven on a 21-string fixture.
+None of this is closed against the spec's real Definition of Done, which requires proof on a **real** product corpus and a real second machine. That needs a pilot repo path, which nobody has supplied yet. Everything proven so far is proven on a 21-string fixture.
 
-Phases B through F have not started. Phase B is glossary compilation plus the first lint rules, gated on the **new** product where the corpus is clean; brownfield rollout with a baseline is Phase E.
+Phases D through F have not started. Phase D adds the brief/contract/verdict schema, the run directory (`wos run start|submit|status`), and `/copy-generate`. Phase E turns the gate on for old products via `wos baseline write` and a ratchet. Phase F is cross-product drift plus the optional MCP server.
 
 ## Commands
 
@@ -37,7 +37,7 @@ Breaking any of these fails the suite, not just review.
 - **Zero runtime dependencies.** `package.json` `dependencies` stays `{}`. Only `typescript` and `@types/node` in devDependencies.
 - **No natural-language string literals in `src/`.** `tests/domain-leak.test.ts` scans every string literal for non-ASCII and for banned phrases. Domain vocabulary belongs in `tests/fixtures/` or a data pack. Vietnamese *comments* are fine and must never be translated.
 - **Deterministic output.** No `Date.now()`, no `Math.random()`, no Map/Set iteration reaching stdout or the database without an explicit sort. `index report` run twice must be byte-identical.
-- **Exit codes.** `0` pass, `1` fail-with-findings, `2` invalid input. `wos index *` is informational and never exits `1` — findings are data, not failure. Exit `1` is reserved for the gate commands arriving in Phase B.
+- **Exit codes.** `0` pass, `1` fail-with-findings, `2` invalid input. `wos index *` is informational and never exits `1` — findings are data, not failure. Exit `1` is used by the gate commands shipped in Phase B (`wos lint`).
 - **TypeScript strict**, and no `enum`, `namespace`, or parameter properties — Node's type stripping rejects those three.
 - **Imports carry `.ts` extensions.** `rewriteRelativeImportExtensions` handles emit.
 

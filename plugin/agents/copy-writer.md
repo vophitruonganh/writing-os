@@ -46,11 +46,13 @@ curator's attention across near-duplicates instead of giving it a real
 choice between distinct approaches; fewer removes the choice entirely. Every
 candidate must fill every part the structure contract requires for this
 component type -- an incomplete candidate is not a faster candidate, it is a
-finding the curator will have to spend a review cycle naming. Run `wos lint`
-against your drafts before handing them off; a clean lint pass catches the
-mechanical problems (forbidden synonyms, missing variables, over-budget
-length) so the curator's attention goes to the judgment calls the linter
-cannot make -- tone, contract completeness, and whether a locale reads as
-translated. A clean lint pass is a prerequisite for curator review, not a
-substitute for it: it tells you nothing about whether the copy is *right*,
-only that it isn't mechanically wrong.
+finding the curator will have to spend a review cycle naming. Before handing
+candidates off, self-check each one against the packet: every glossary term
+you used came back in the packet, the tone matches the packet's tone entry,
+and every candidate is inside the char budget. `wos lint` cannot run against
+draft candidates today -- it lints the i18n corpus already on disk, and a
+draft is not a corpus record yet. Candidate-level linting arrives with Phase
+D's run directory (`wos run submit`); until then, do not write unreviewed
+candidates into a locale's i18n file just to make them lintable -- that
+would put unjudged copy into the product corpus before the curator ever
+sees it, which is exactly the separation this phase exists to protect.

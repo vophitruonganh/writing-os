@@ -174,7 +174,7 @@ test('no agent frontmatter contains hooks, mcpServers, or permissionMode', () =>
 // forgot the tool restriction is worse than no curator agent, since it
 // would look separated while still being able to edit copy it is supposed
 // to judge independently.
-test('copy-curator.md declares disallowedTools including Write and Edit', () => {
+test('copy-curator.md declares disallowedTools including Write, Edit, and NotebookEdit', () => {
   const file = join(PLUGIN_ROOT, 'agents', 'copy-curator.md');
   assert.ok(
     existsSync(file),
@@ -187,6 +187,10 @@ test('copy-curator.md declares disallowedTools including Write and Edit', () => 
   const tools = value!.split(',').map((t) => t.trim());
   assert.ok(tools.includes('Write'), `${file} disallowedTools must include Write, got: ${value}`);
   assert.ok(tools.includes('Edit'), `${file} disallowedTools must include Edit, got: ${value}`);
+  assert.ok(
+    tools.includes('NotebookEdit'),
+    `${file} disallowedTools must include NotebookEdit, got: ${value}`,
+  );
 });
 
 test('every script path in plugin/hooks/hooks.json starts with ${CLAUDE_PLUGIN_ROOT}', () => {

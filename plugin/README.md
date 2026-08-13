@@ -8,11 +8,10 @@ section 5 for the architecture this follows.
 
 ## What ships here
 
-As of Phase C Task 2, this directory is a scaffold: `.claude-plugin/plugin.json` and this README.
-The remaining tasks of Phase C add the rest, in this order:
+Phase C is complete. This directory holds:
 
 - `agents/copy-writer.md`, `agents/copy-curator.md` — the two agents, mechanically separated
-  (the curator declares `disallowedTools: Write, Edit` and cannot touch copy)
+  (the curator declares `disallowedTools: Write, Edit, NotebookEdit` and cannot touch copy)
 - `skills/copy-patterns/`, `skills/style-en/`, `skills/style-vi/` — pattern references and
   per-locale conventions the linter cannot check
 - `hooks/hooks.json`, `scripts/lint-if-i18n.sh` — the `PostToolUse` edit hook
@@ -22,6 +21,14 @@ The remaining tasks of Phase C add the rest, in this order:
 Claude Code actually requires (component directories at `plugin/`, never nested inside
 `.claude-plugin/`; agent frontmatter without `hooks`/`mcpServers`/`permissionMode`; every hook
 script path prefixed with `${CLAUDE_PLUGIN_ROOT}`).
+
+## Prerequisite: the `wos` kernel must be resolvable
+
+Neither the agents nor the hook work from a bare `/plugin install` in a repo that doesn't also
+have this kernel available. The hook shells out to `npx --no-install wos` (see
+`lint-if-i18n.sh`), and both `copy-writer.md` and `copy-curator.md` shell out to `wos context`
+directly. The consuming repo needs `wos` installed as a dependency (so `npx --no-install`
+resolves it) before either the hook or the agents will do anything but fail.
 
 ## Install from the marketplace
 
