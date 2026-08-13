@@ -15,7 +15,8 @@ import { InputError } from '../errors.ts';
 import { loadBindings } from '../config/bindings.ts';
 import type { Finding } from '../envelope.ts';
 import { validateContract } from './contract.ts';
-import { runStatus, writeOwned } from './run.ts';
+import type { RunStatus } from './run.ts';
+import { manifestCandidateHashes, pinContractHash, runStatus, writeOwned } from './run.ts';
 import type { Candidate } from './submit.ts';
 
 export type BudgetEntry = {
@@ -29,6 +30,12 @@ export type BudgetEntry = {
 export type BudgetReport = {
   allowed: number;
   entries: BudgetEntry[];
+  // {relPath: sha256} of every candidates/*.json file examined, read from
+  // the manifest -- binds this report to the exact candidate bytes it
+  // measured so a candidate resubmitted after budget check runs is caught
+  // by `delivery validate` instead of shipping under a stale pass
+  // (Phase D review finding 1).
+  candidatesHash: Record<string, string>;
 };
 
 const byCandidateId = (a: BudgetEntry, b: BudgetEntry): number =>
@@ -56,7 +63,7 @@ export function listSubmittedCandidates(dir: string): Candidate[] {
 // -- the same principle submit.ts's assertRunIntact applies to candidate and
 // curator submissions extends to lint and budget evidence too, since both
 // are written into the same manifest-tracked directory.
-function assertRunUsable(runId: string, root: string): string {
+function assertRunUsable(runId: string, root: string): RunStatus {
   const status = runStatus(runId, root);
   if (!status.manifest.ok) {
     throw new InputError(
@@ -65,7 +72,7 @@ function assertRunUsable(runId: string, root: string): string {
         'refusing to add further evidence',
     );
   }
-  return status.dir;
+  return status;
 }
 
 function effectiveBudget(contractCharsMax: number, componentBudget: number | undefined): number {
@@ -84,7 +91,15 @@ export function checkBudget(options: {
     briefPath: options.briefPath,
     bindings,
   });
-  const dir = assertRunUsable(options.runId, bindings.root);
+  const status = assertRunUsable(options.runId, bindings.root);
+  const dir = status.dir;
+  let contractBytes: string;
+  try {
+    contractBytes = readFileSync(options.contractPath, 'utf8');
+  } catch {
+    throw new InputError(`cannot read contract file: ${options.contractPath}`);
+  }
+  pinContractHash(dir, status.meta, contractBytes);
   const candidates = listSubmittedCandidates(dir);
   // Writing budget.json for zero candidates would report an empty pass --
   // indistinguishable, to a later reader, from every candidate genuinely
@@ -108,7 +123,7 @@ export function checkBudget(options: {
     })
     .sort(byCandidateId);
 
-  const report: BudgetReport = { allowed, entries };
+  const report: BudgetReport = { allowed, entries, candidatesHash: manifestCandidateHashes(dir) };
   writeOwned(dir, 'budget.json', JSON.stringify(report, null, 2) + '\n');
 
   const findings: Finding[] = entries

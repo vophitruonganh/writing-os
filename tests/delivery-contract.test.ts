@@ -62,6 +62,23 @@ test('a contract with an empty structure_contract fails', () => {
   );
 });
 
+// Phase D review finding 2: a contract narrower than its brief's locales is
+// how a two-locale brief could otherwise qualify on candidates for one
+// locale -- refusing it here, at the earliest point a contract is read,
+// closes the route at `run submit` as well as at `delivery validate`.
+test('a contract whose locales do not cover its brief locales fails', () => {
+  const bindings = loadBindings(BINDINGS);
+  assert.throws(
+    () =>
+      validateContract({
+        contractPath: 'tests/fixtures/delivery/contracts/narrower-than-brief.json',
+        briefPath: VALID_BRIEF,
+        bindings,
+      }),
+    /locales must be a superset of .* missing vi/,
+  );
+});
+
 test('an invalid referenced brief fails contract validation too, not just a mismatched id', () => {
   const bindings = loadBindings(BINDINGS);
   assert.throws(

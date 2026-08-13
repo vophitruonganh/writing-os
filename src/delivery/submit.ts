@@ -19,7 +19,8 @@ import { loadBindings } from '../config/bindings.ts';
 import { parseJsonc } from '../config/jsonc.ts';
 import { isPlainObject } from './brief.ts';
 import { validateContract } from './contract.ts';
-import { runStatus, writeOwned } from './run.ts';
+import type { RunStatus } from './run.ts';
+import { pinContractHash, runStatus, writeOwned } from './run.ts';
 
 export type Candidate = { id: string; locale: string; text: string };
 
@@ -55,7 +56,7 @@ function readJsonArray(path: string, kind: string): unknown[] {
 // A tampered run buys an agent nothing: refusing the submission here, before
 // any writeOwned call, means a forged run can never grow new, apparently
 // legitimate evidence on top of the tamper it already carries.
-function assertRunIntact(runId: string, root: string): string {
+function assertRunIntact(runId: string, root: string): RunStatus {
   const status = runStatus(runId, root);
   const { manifest } = status;
   if (!manifest.ok) {
@@ -65,7 +66,7 @@ function assertRunIntact(runId: string, root: string): string {
         'refusing further submissions',
     );
   }
-  return status.dir;
+  return status;
 }
 
 function requireString(record: Record<string, unknown>, field: string, path: string, index: number): string {
@@ -128,7 +129,7 @@ export function submitCandidates(options: {
   candidatesPath: string;
 }): { written: Candidate[] } {
   const bindings = loadBindings(options.bindingsPath);
-  const dir = assertRunIntact(options.runId, bindings.root);
+  const status = assertRunIntact(options.runId, bindings.root);
   const { contract } = validateContract({
     contractPath: options.contractPath,
     briefPath: options.briefPath,
@@ -136,8 +137,18 @@ export function submitCandidates(options: {
   });
   const contractLocales = new Set(contract.locales);
   const candidates = parseCandidateEntries(options.candidatesPath, contractLocales);
+  // Pinned only once parsing has actually succeeded: a submission rejected
+  // for a bad locale or too many candidates must not leave meta.json pinned
+  // to a contract that never produced any accepted evidence.
+  let contractBytes: string;
+  try {
+    contractBytes = readFileSync(options.contractPath, 'utf8');
+  } catch {
+    throw new InputError(`cannot read contract file: ${options.contractPath}`);
+  }
+  pinContractHash(status.dir, status.meta, contractBytes);
   for (const [locale, entries] of groupByLocale(candidates)) {
-    writeOwned(dir, `candidates/${locale}.json`, JSON.stringify(entries, null, 2) + '\n');
+    writeOwned(status.dir, `candidates/${locale}.json`, JSON.stringify(entries, null, 2) + '\n');
   }
   return { written: candidates };
 }
@@ -169,8 +180,8 @@ export function submitCurator(options: {
   curatorPath: string;
 }): { written: CuratorFinding[] } {
   const bindings = loadBindings(options.bindingsPath);
-  const dir = assertRunIntact(options.runId, bindings.root);
+  const status = assertRunIntact(options.runId, bindings.root);
   const findings = parseCuratorEntries(options.curatorPath);
-  writeOwned(dir, 'curator.json', JSON.stringify(findings, null, 2) + '\n');
+  writeOwned(status.dir, 'curator.json', JSON.stringify(findings, null, 2) + '\n');
   return { written: findings };
 }

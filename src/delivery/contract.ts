@@ -52,6 +52,18 @@ export function validateContract(options: {
     locales: requireLocales(raw.locales, contractPath, bindings),
     forbidden: optionalStringArray(raw.forbidden, contractPath, 'forbidden'),
   };
+  // A contract that narrows the brief's own locale list is how a run for a
+  // two-locale brief could otherwise qualify on candidates for one locale
+  // (Phase D review finding 2): `delivery validate` no longer trusts a
+  // contract's `locales` field at all (it reads meta.json's kernel-recorded
+  // set instead), but this check still matters at submit/budget time, where
+  // the contract governs which locales are even accepted.
+  const missingFromContract = brief.locales.filter((locale) => !contract.locales.includes(locale));
+  if (missingFromContract.length > 0) {
+    throw new InputError(
+      `${contractPath}: locales must be a superset of ${briefPath}'s locales; missing ${missingFromContract.join(', ')}`,
+    );
+  }
   return { contract, brief };
 }
 

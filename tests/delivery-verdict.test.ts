@@ -189,7 +189,7 @@ test('four genuine lint rounds are rejected on repair_rounds, not on manifest', 
   assert.equal(condition(record, 'manifest/intact').ok, true, 'four legitimate rounds must not look tampered');
   const rounds = condition(record, 'lint/repair-rounds-within-cap');
   assert.equal(rounds.ok, false);
-  assert.deepEqual(rounds.detail, { rounds: 4, cap: 3 });
+  assert.deepEqual(rounds.detail, { rounds: 4, cap: 3, perRun: { [run.runId]: 4 } });
 });
 
 test('a contract with two locales but candidates for only one is rejected', () => {
@@ -305,6 +305,149 @@ test('`wos delivery validate` exits 0 for a clean run', async () => {
   assert.equal(envelope.verdict, 'OK');
   assert.deepEqual(envelope.findings, []);
   assert.equal(envelope.meta.record.verdict, 'QUALIFIED');
+});
+
+// Phase D review finding 1: a clean lint round must not still read as
+// evidence for candidate bytes that were resubmitted afterward.
+test('resubmitting candidates after a clean lint round is rejected on lint/covers-current-candidates', () => {
+  const run = freshRunWithCandidates('wos-verdict-lint-stale-', CANDIDATES_VALID);
+  const round = lint(run);
+  assert.equal(round.errorCount, 0, 'first submission was expected to lint clean');
+
+  // Re-submitted through the sanctioned path -- the same mechanism a
+  // legitimate repair round uses -- without linting again afterward.
+  submitCandidates({
+    runId: run.runId,
+    bindingsPath: run.bindingsPath,
+    briefPath: run.briefPath,
+    contractPath: CONTRACT,
+    candidatesPath: CANDIDATES_OVER_BUDGET,
+  });
+  budget(run);
+  curator(run, CURATOR_RESOLVED);
+
+  const { record } = validate(run);
+  assert.notEqual(record.verdict, 'QUALIFIED');
+  assert.equal(condition(record, 'lint/covers-current-candidates').ok, false);
+  // The stale round itself still reads as clean, read at face value --
+  // covers-current-candidates, not latest-round-clean, is what catches this.
+  assert.equal(condition(record, 'lint/latest-round-clean').ok, true);
+
+  const direct = lint(run);
+  assert.ok(direct.errorCount > 0, 'the resubmitted candidates were expected to genuinely fail lint');
+});
+
+// Phase D review findings 2 and 4: the exact FORGERY 2 repro -- submit
+// against the real two-locale contract, then swap in a narrower contract
+// only at `delivery validate` time. Closed twice over: the contract pin
+// (finding 4) rejects the swapped file outright, and the locale-completeness
+// condition (finding 2) no longer reads its required set from whatever
+// `--contract` is passed here at all.
+test('swapping to a narrower --contract only at validate time is rejected, and the locale condition still reads meta.locales', () => {
+  const run = freshRunWithCandidates('wos-verdict-contract-swap-', CANDIDATES_VALID);
+  lint(run);
+  budget(run);
+  curator(run, CURATOR_RESOLVED);
+
+  const narrowContractPath = join(run.root, 'contract-en-only.json');
+  const narrowed = JSON.parse(readFileSync(CONTRACT, 'utf8')) as Record<string, unknown>;
+  narrowed.locales = ['en'];
+  writeFileSync(narrowContractPath, JSON.stringify(narrowed, null, 2));
+
+  const { record } = validateDelivery({
+    runId: run.runId,
+    bindingsPath: run.bindingsPath,
+    briefPath: run.briefPath,
+    contractPath: narrowContractPath,
+  });
+  assert.notEqual(record.verdict, 'QUALIFIED');
+  assert.equal(condition(record, 'contract/matches-run').ok, false);
+  const locales = condition(record, 'candidates/all-contract-locales-present');
+  assert.deepEqual(locales.detail.requiredLocales, ['en', 'vi']);
+  assert.equal(
+    locales.ok,
+    true,
+    "candidates cover both of the brief's locales regardless of the narrower contract passed at validate time",
+  );
+});
+
+// Phase D review finding 3: the exact repro -- a run genuinely
+// BLOCKED_BY_EVIDENCE because its evidence file was deleted must not be
+// laundered into a pass by swapping in a different brief file, with
+// different evidence_refs, at validate time.
+test('swapping --brief at validate time does not launder deleted evidence into a pass', () => {
+  const run = buildCleanRun('wos-verdict-brief-swap-');
+  const evidencePath = join(run.root, 'writing', 'evidence', 'payment-timeout.md');
+  unlinkSync(evidencePath);
+
+  const blocked = validate(run);
+  assert.equal(blocked.record.verdict, 'BLOCKED_BY_EVIDENCE');
+
+  const swappedBriefPath = join(run.root, 'brief-swapped.json');
+  const swapped = JSON.parse(readFileSync(run.briefPath, 'utf8')) as Record<string, unknown>;
+  swapped.evidence_refs = ['ticket-42']; // resolves against bindings' own evidenceRefPatterns
+  writeFileSync(swappedBriefPath, JSON.stringify(swapped, null, 2));
+
+  const { record } = validateDelivery({
+    runId: run.runId,
+    bindingsPath: run.bindingsPath,
+    briefPath: swappedBriefPath,
+    contractPath: CONTRACT,
+  });
+  assert.equal(record.verdict, 'BLOCKED_BY_EVIDENCE');
+  assert.equal(condition(record, 'brief/matches-run').ok, false);
+});
+
+// Phase D review finding 7: a run the curator agent never touched must not
+// be indistinguishable from one that reviewed and found nothing.
+test('a run with no curator submission at all is rejected on curator/reviewed', () => {
+  const run = freshRunWithCandidates('wos-verdict-no-curator-', CANDIDATES_VALID);
+  lint(run);
+  budget(run);
+
+  const { record } = validate(run);
+  assert.notEqual(record.verdict, 'QUALIFIED');
+  assert.equal(condition(record, 'curator/all-resolved').ok, true, 'absence still reads as zero open findings');
+  assert.equal(condition(record, 'curator/reviewed').ok, false);
+});
+
+// Phase D review finding 8: burn the cap in one run directory, restart the
+// identical brief (a fresh, zero-round directory by construction), and
+// confirm the cap is still enforced cumulatively rather than reset for free.
+test('the repair-round cap is cumulative across sibling runs restarted on the same brief', () => {
+  const run = freshRunWithCandidates('wos-verdict-rounds-sibling-', CANDIDATES_VALID);
+  lint(run);
+  lint(run);
+  lint(run);
+  lint(run);
+  budget(run);
+  curator(run, CURATOR_RESOLVED);
+  const first = validate(run);
+  assert.notEqual(first.record.verdict, 'QUALIFIED');
+  assert.equal(condition(first.record, 'lint/repair-rounds-within-cap').ok, false);
+
+  const { runId: secondRunId, dir: secondDir } = runStart({
+    briefPath: run.briefPath,
+    bindingsPath: run.bindingsPath,
+  });
+  assert.notEqual(secondRunId, run.runId);
+  const second: Run = { root: run.root, bindingsPath: run.bindingsPath, briefPath: run.briefPath, runId: secondRunId, dir: secondDir };
+  submitCandidates({
+    runId: secondRunId,
+    bindingsPath: run.bindingsPath,
+    briefPath: run.briefPath,
+    contractPath: CONTRACT,
+    candidatesPath: CANDIDATES_VALID,
+  });
+  lint(second);
+  budget(second);
+  curator(second, CURATOR_RESOLVED);
+
+  const { record } = validate(second);
+  assert.notEqual(record.verdict, 'QUALIFIED');
+  const rounds = condition(record, 'lint/repair-rounds-within-cap');
+  assert.equal(rounds.ok, false);
+  assert.equal(rounds.detail.rounds, 5);
 });
 
 test('`wos delivery validate` exits 1 for a run with an open curator finding', async () => {

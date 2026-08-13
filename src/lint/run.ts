@@ -10,7 +10,7 @@ import type { Envelope, Finding } from '../envelope.ts';
 import { makeEnvelope } from '../envelope.ts';
 import { InputError } from '../errors.ts';
 import { validateBrief } from '../delivery/brief.ts';
-import { runStatus, writeOwned } from '../delivery/run.ts';
+import { manifestCandidateHashes, runStatus, writeOwned } from '../delivery/run.ts';
 import { listSubmittedCandidates } from '../delivery/budget.ts';
 import { REGISTRY } from './registry.ts';
 import { loadContentPack } from './rules/content.ts';
@@ -298,6 +298,13 @@ export function runLintForRun(options: {
     errorCount,
     warnCount,
     glossaryHash: glossary.hash,
+    // {relPath: sha256}, read from the manifest, of every candidates/*.json
+    // file this round actually linted -- delivery validate's
+    // lint/covers-current-candidates condition compares this against the
+    // manifest's *current* set, so re-submitting candidates after a clean
+    // round no longer ships copy that was never linted (Phase D review
+    // finding 1).
+    candidatesHash: manifestCandidateHashes(dir),
   });
   writeOwned(dir, `lint/${String(index).padStart(3, '0')}.json`, JSON.stringify(envelope, null, 2) + '\n');
 

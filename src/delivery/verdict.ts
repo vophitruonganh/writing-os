@@ -8,6 +8,21 @@
 // wrote at `run start`, before any agent touched the run. A candidate's or
 // curator finding's *content* is never interpreted, only counted or located.
 //
+// A file the kernel wrote is only trustworthy evidence of *what it examined*
+// if it says so and that claim is checked: `lint/<n>.json` and `budget.json`
+// each carry a `candidatesHash` map (relPath -> sha256, read off the
+// manifest at the moment they ran) and the corresponding
+// `.../covers-current-candidates` condition below fails if candidates were
+// resubmitted since -- otherwise a clean lint round from before a
+// resubmission would still read as clean evidence for whatever is on disk
+// now. The same principle applies to the two files an agent hands the
+// kernel by naming a path on the command line rather than through
+// `writeOwned`: `--brief` and `--contract` are re-hashed here and compared
+// against `meta.json`'s pins (`briefHash` always, `contractHash` from the
+// first `run submit --candidates` on) rather than trusted just because the
+// file happens to parse -- otherwise swapping either file at validate time
+// would validate a run against evidence it was never actually run against.
+//
 // Every condition is evaluated independently and defensively (a read that
 // throws becomes a failed condition, not a crashed command) so that a
 // tampered or incomplete run still produces a full qualification record
@@ -18,6 +33,7 @@
 // the manifest condition even though, read on its own, its content looks
 // clean. Trust comes from the hash, never from the content.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { Bindings } from '../config/bindings.ts';
 import { loadBindings } from '../config/bindings.ts';
@@ -25,7 +41,7 @@ import { compileGlossary } from '../glossary/compile.ts';
 import type { Finding } from '../envelope.ts';
 import { readJsonRecord } from './brief.ts';
 import type { ManifestVerification, RunMeta } from './run.ts';
-import { runStatus, writeOwned } from './run.ts';
+import { manifestCandidateHashes, runStatus, siblingRunIds, runDirFor, writeOwned } from './run.ts';
 
 export type VerdictName = 'QUALIFIED' | 'DRAFT_WITH_CONCERNS' | 'BLOCKED_BY_EVIDENCE';
 
@@ -48,6 +64,21 @@ export type QualificationRecord = {
 const LINT_ROUND_FILE = /^(\d{3})\.json$/;
 const MAX_REPAIR_ROUNDS = 3;
 
+function sha256Hex(content: string): string {
+  return createHash('sha256').update(content).digest('hex');
+}
+
+// True only if both maps name the exact same paths with the exact same
+// hashes -- a candidate resubmitted with identical bytes still changes
+// nothing (same hash, same key), but a resubmission, a dropped locale, or an
+// added one all show up as a mismatch here.
+function sameHashMap(a: Record<string, string>, b: Record<string, string>): boolean {
+  const aKeys = Object.keys(a).sort();
+  const bKeys = Object.keys(b).sort();
+  if (aKeys.length !== bKeys.length) return false;
+  return aKeys.every((key, index) => key === bKeys[index] && a[key] === b[key]);
+}
+
 // Sorted lexicographically, which for zero-padded 3-digit names is also
 // numeric order -- mirrors src/lint/run.ts's own round-counting convention.
 function listLintRounds(dir: string): string[] {
@@ -67,11 +98,13 @@ function checkManifestIntact(manifest: ManifestVerification): VerdictCondition {
   };
 }
 
-type LintReport = { findings: { severity: string }[] };
+type LintReport = { findings: { severity: string }[]; meta?: { candidatesHash?: Record<string, string> } };
 
 // Reads whatever bytes are on disk, forged or not -- the manifest condition
 // above is what catches a forged report; this condition only answers "does
-// the latest round, read at face value, claim zero errors".
+// the latest round, read at face value, claim zero errors". Whether that
+// round actually covers the candidates on disk *right now* is a separate
+// question, answered by lint/covers-current-candidates below.
 function checkLintClean(dir: string): VerdictCondition {
   const rounds = listLintRounds(dir);
   if (rounds.length === 0) {
@@ -98,44 +131,79 @@ function checkLintClean(dir: string): VerdictCondition {
   }
 }
 
-// The repair-round cap is counted from the directory listing, never from a
-// field -- see src/lint/run.ts's nextLintRound for the write-side half of
-// this same rule (spec §4.5's "kernel đếm").
-function checkRepairRounds(dir: string): VerdictCondition {
+// Binds the latest lint round to the candidate bytes it actually examined:
+// `lint/<n>.json`'s own `candidatesHash` (recorded off the manifest at lint
+// time, per src/lint/run.ts) must exactly equal the manifest's *current*
+// candidate hashes. Without this, re-submitting candidates after a clean
+// lint round leaves lint/latest-round-clean reading a report that was never
+// about the copy now sitting in candidates/ (Phase D review finding 1).
+function checkLintCoversCurrentCandidates(dir: string): VerdictCondition {
   const rounds = listLintRounds(dir);
+  if (rounds.length === 0) {
+    return {
+      id: 'lint/covers-current-candidates',
+      ok: false,
+      evidenceSource: 'lint/',
+      detail: { reason: 'no lint round has run yet' },
+    };
+  }
+  const latest = rounds[rounds.length - 1]!;
+  const evidenceSource = `lint/${latest}`;
+  try {
+    const report = JSON.parse(readFileSync(join(dir, 'lint', latest), 'utf8')) as LintReport;
+    const recorded = report.meta?.candidatesHash ?? {};
+    const current = manifestCandidateHashes(dir);
+    return {
+      id: 'lint/covers-current-candidates',
+      ok: sameHashMap(recorded, current),
+      evidenceSource,
+      detail: { recorded, current },
+    };
+  } catch {
+    return {
+      id: 'lint/covers-current-candidates',
+      ok: false,
+      evidenceSource,
+      detail: { reason: 'could not read lint report' },
+    };
+  }
+}
+
+// The repair-round cap is counted across every run directory that shares
+// this run's 12-hex brief-derived base id, not just the current directory --
+// `run start` on an identical brief opens a fresh, zero-round directory
+// (src/delivery/run.ts's allocateRunId), so counting only the current
+// directory let the cap reset for free by restarting the same brief (Phase D
+// review finding 8). Counting directory contents, never a field, is
+// unchanged from before -- see src/lint/run.ts's nextLintRound for the
+// write-side half of this same rule (spec §4.5's "kernel đếm").
+function checkRepairRounds(root: string, runId: string): VerdictCondition {
+  const siblings = siblingRunIds(root, runId);
+  const perRun: Record<string, number> = {};
+  let cumulative = 0;
+  for (const sibling of siblings) {
+    const rounds = listLintRounds(runDirFor(root, sibling)).length;
+    perRun[sibling] = rounds;
+    cumulative += rounds;
+  }
   return {
     id: 'lint/repair-rounds-within-cap',
-    ok: rounds.length <= MAX_REPAIR_ROUNDS,
-    evidenceSource: 'lint/',
-    detail: { rounds: rounds.length, cap: MAX_REPAIR_ROUNDS },
+    ok: cumulative <= MAX_REPAIR_ROUNDS,
+    evidenceSource: 'lint/ (this run and every sibling run sharing the same brief)',
+    detail: { rounds: cumulative, cap: MAX_REPAIR_ROUNDS, perRun },
   };
 }
 
-// Reads the contract's `locales` field directly off disk rather than through
-// validateContract -- that function re-validates the brief it names,
-// including evidence_refs, and would throw on exactly the run this
-// condition still needs to evaluate (a brief whose evidence went stale after
-// run start). Shape was already enforced once, at `run submit` time; this
-// read only needs the one field.
-function readContractLocales(contractPath: string): string[] {
-  const raw = readJsonRecord(contractPath, 'contract');
-  const locales = raw.locales;
-  if (!Array.isArray(locales)) return [];
-  return locales.filter((l): l is string => typeof l === 'string');
-}
-
-function checkCandidatesAllLocales(dir: string, contractPath: string): VerdictCondition {
-  let locales: string[];
-  try {
-    locales = readContractLocales(contractPath);
-  } catch {
-    return {
-      id: 'candidates/all-contract-locales-present',
-      ok: false,
-      evidenceSource: contractPath,
-      detail: { reason: 'could not read contract' },
-    };
-  }
+// The required locale set comes from `meta.json`'s `locales` -- written by
+// `runStart` from the validated brief, before any agent artefact existed for
+// this run -- never from the `--contract` file a caller passes on the
+// command line. A contract's own `locales` previously decided this
+// condition, so a narrower contract at validate time could qualify a
+// two-locale brief on candidates for one locale (Phase D review finding 2);
+// contract.ts separately refuses to validate a contract whose locales don't
+// cover the brief's, but this condition no longer depends on that holding.
+function checkCandidatesAllLocales(dir: string, meta: RunMeta): VerdictCondition {
+  const locales = meta.locales;
   const candidatesDir = join(dir, 'candidates');
   const present = existsSync(candidatesDir)
     ? new Set(
@@ -148,12 +216,12 @@ function checkCandidatesAllLocales(dir: string, contractPath: string): VerdictCo
   return {
     id: 'candidates/all-contract-locales-present',
     ok: locales.length > 0 && missing.length === 0,
-    evidenceSource: 'candidates/',
-    detail: { contractLocales: locales, missing },
+    evidenceSource: 'meta.json + candidates/',
+    detail: { requiredLocales: locales, missing },
   };
 }
 
-type BudgetReportFile = { entries: { overBudget: boolean }[] };
+type BudgetReportFile = { entries: { overBudget: boolean }[]; candidatesHash?: Record<string, string> };
 
 function checkBudgetWithinLimit(dir: string): VerdictCondition {
   const path = join(dir, 'budget.json');
@@ -184,6 +252,39 @@ function checkBudgetWithinLimit(dir: string): VerdictCondition {
   }
 }
 
+// Same principle as lint/covers-current-candidates, applied to budget.json:
+// a candidate resubmitted after a within-budget check must not still read
+// as "checked and within limit" for bytes budget.json never measured.
+function checkBudgetCoversCurrentCandidates(dir: string): VerdictCondition {
+  const path = join(dir, 'budget.json');
+  if (!existsSync(path)) {
+    return {
+      id: 'budget/covers-current-candidates',
+      ok: false,
+      evidenceSource: 'budget.json',
+      detail: { reason: 'budget.json not found -- budget check has not run' },
+    };
+  }
+  try {
+    const budget = JSON.parse(readFileSync(path, 'utf8')) as BudgetReportFile;
+    const recorded = budget.candidatesHash ?? {};
+    const current = manifestCandidateHashes(dir);
+    return {
+      id: 'budget/covers-current-candidates',
+      ok: sameHashMap(recorded, current),
+      evidenceSource: 'budget.json',
+      detail: { recorded, current },
+    };
+  } catch {
+    return {
+      id: 'budget/covers-current-candidates',
+      ok: false,
+      evidenceSource: 'budget.json',
+      detail: { reason: 'could not read budget.json' },
+    };
+  }
+}
+
 // Compared against `meta.json`, not the contract's own `glossary_version` --
 // see this file's header comment. `meta.glossaryHash` was written by the
 // kernel at `run start`, before any agent-authored artefact existed for this
@@ -207,13 +308,53 @@ function checkGlossaryNoDrift(bindings: Bindings, meta: RunMeta): VerdictConditi
   }
 }
 
+// The contract is pinned into `meta.json` the first time a run sees one (the
+// first `run submit --candidates`, via src/delivery/run.ts's
+// pinContractHash) -- this recomputes the sha256 of the `--contract` file
+// passed here and compares it against that pin, rather than trusting
+// whatever file happens to be named on the command line at validate time
+// (Phase D review finding 4). A run with no candidates submitted yet has no
+// pin to compare against, which fails this condition -- correctly, since
+// such a run cannot be QUALIFIED on any other condition either.
+function checkContractMatchesRun(meta: RunMeta, contractPath: string): VerdictCondition {
+  if (meta.contractHash === null) {
+    return {
+      id: 'contract/matches-run',
+      ok: false,
+      evidenceSource: 'meta.json',
+      detail: { reason: 'no contract pinned yet -- no candidates submitted' },
+    };
+  }
+  try {
+    const bytes = readFileSync(contractPath, 'utf8');
+    const hash = `sha256:${sha256Hex(bytes)}`;
+    return {
+      id: 'contract/matches-run',
+      ok: hash === meta.contractHash,
+      evidenceSource: 'meta.json',
+      detail: { current: hash, pinnedAtFirstSubmit: meta.contractHash },
+    };
+  } catch {
+    return {
+      id: 'contract/matches-run',
+      ok: false,
+      evidenceSource: contractPath,
+      detail: { reason: 'could not read contract file' },
+    };
+  }
+}
+
 type CuratorFile = { status: string }[];
 
-// Absence of curator.json is read as zero findings, not as a missing
-// review: the condition is literally "0 unresolved curator finding" (spec
+// Absence of curator.json is read as zero *open* findings, not as a missing
+// review: this condition is literally "0 unresolved curator finding" (spec
 // §4.5), and there is nothing to count when the curator has not submitted
-// yet. The kernel only ever counts `status`, never the prose fields --
-// spec §4.5's "curator nộp, kernel chỉ đếm status".
+// yet. Whether a review happened *at all* is curator/reviewed's question,
+// not this one's -- keeping them separate means a run with no curator
+// submission fails on the honestly-named condition instead of this one
+// silently passing on an absence it was never meant to certify (Phase D
+// review finding 7). The kernel only ever counts `status`, never the prose
+// fields -- spec §4.5's "curator nộp, kernel chỉ đếm status".
 function checkCuratorResolved(dir: string): VerdictCondition {
   const path = join(dir, 'curator.json');
   if (!existsSync(path)) {
@@ -236,6 +377,21 @@ function checkCuratorResolved(dir: string): VerdictCondition {
       detail: { reason: 'could not read curator.json' },
     };
   }
+}
+
+// A run where the curator agent never ran at all must not be
+// indistinguishable from one that reviewed and found nothing -- QUALIFIED
+// requires a curator submission to exist, even though an empty one (`[]`)
+// is a legitimate, resolved review.
+function checkCuratorReviewed(dir: string): VerdictCondition {
+  const path = join(dir, 'curator.json');
+  const ok = existsSync(path);
+  return {
+    id: 'curator/reviewed',
+    ok,
+    evidenceSource: 'curator.json',
+    detail: ok ? {} : { reason: 'no curator findings submitted' },
+  };
 }
 
 function evidenceRefResolves(bindings: Bindings, ref: string): boolean {
@@ -273,8 +429,38 @@ function checkEvidenceResolves(bindings: Bindings, briefPath: string): VerdictCo
   };
 }
 
+// `meta.briefHash` was pinned at `run start`, before any evidence resolution
+// happened -- this recomputes the sha256 of the `--brief` file passed here
+// and compares it against that pin. Without this, swapping the `--brief`
+// file at validate time re-points brief/evidence-resolves at a different
+// document's evidence_refs entirely: a run legitimately blocked because its
+// real evidence went stale could be handed a different brief whose
+// evidence_refs happen to resolve, and pass (Phase D review finding 3) --
+// exactly the "ghim mà không đối chiếu thì không phải ghim" failure spec
+// §4.4 names as v1's bug, reintroduced at the one field v1's fix forgot to
+// re-check.
+function checkBriefMatchesRun(meta: RunMeta, briefPath: string): VerdictCondition {
+  try {
+    const bytes = readFileSync(briefPath, 'utf8');
+    const hash = `sha256:${sha256Hex(bytes)}`;
+    return {
+      id: 'brief/matches-run',
+      ok: hash === meta.briefHash,
+      evidenceSource: 'meta.json',
+      detail: { current: hash, pinnedAtRunStart: meta.briefHash },
+    };
+  } catch {
+    return {
+      id: 'brief/matches-run',
+      ok: false,
+      evidenceSource: briefPath,
+      detail: { reason: 'could not read brief file' },
+    };
+  }
+}
+
 // `contract/glossary-drift` is the spec-established finding name (§4.4) for
-// this one condition; every other condition's finding rule is simply its
+// `glossary/no-drift`; every other condition's finding rule is simply its
 // condition id, since no other name was already promised anywhere.
 function findingRuleFor(conditionId: string): string {
   return conditionId === 'glossary/no-drift' ? 'contract/glossary-drift' : conditionId;
@@ -296,34 +482,45 @@ export function validateDelivery(options: {
 
   const conditions: VerdictCondition[] = [
     checkManifestIntact(manifest),
+    checkBriefMatchesRun(meta, options.briefPath),
+    checkContractMatchesRun(meta, options.contractPath),
     checkLintClean(dir),
-    checkRepairRounds(dir),
-    checkCandidatesAllLocales(dir, options.contractPath),
+    checkLintCoversCurrentCandidates(dir),
+    checkRepairRounds(bindings.root, options.runId),
+    checkCandidatesAllLocales(dir, meta),
     checkBudgetWithinLimit(dir),
+    checkBudgetCoversCurrentCandidates(dir),
     checkGlossaryNoDrift(bindings, meta),
     checkCuratorResolved(dir),
+    checkCuratorReviewed(dir),
     checkEvidenceResolves(bindings, options.briefPath),
   ];
 
+  const briefMatchesCondition = conditions.find((c) => c.id === 'brief/matches-run')!;
   const evidenceCondition = conditions.find((c) => c.id === 'brief/evidence-resolves')!;
-  const otherConditions = conditions.filter((c) => c !== evidenceCondition);
+  const otherConditions = conditions.filter((c) => c !== evidenceCondition && c !== briefMatchesCondition);
   // Evidence takes priority over every other reject reason: a run that is
   // both tampered and missing its evidence is reported as blocked, not
   // merely "with concerns" -- generation must not proceed on either
-  // account, but BLOCKED_BY_EVIDENCE is the more actionable of the two.
-  const verdict: VerdictName = !evidenceCondition.ok
-    ? 'BLOCKED_BY_EVIDENCE'
-    : otherConditions.every((c) => c.ok)
-      ? 'QUALIFIED'
-      : 'DRAFT_WITH_CONCERNS';
+  // account, but BLOCKED_BY_EVIDENCE is the more actionable of the two. A
+  // brief that does not match the one pinned at run start is folded into
+  // the same priority bucket: evidence resolved against a foreign brief is
+  // not evidence for this run at all, so it must not read as a pass any
+  // more than genuinely unresolved evidence would.
+  const verdict: VerdictName =
+    !briefMatchesCondition.ok || !evidenceCondition.ok
+      ? 'BLOCKED_BY_EVIDENCE'
+      : otherConditions.every((c) => c.ok)
+        ? 'QUALIFIED'
+        : 'DRAFT_WITH_CONCERNS';
 
   const record: QualificationRecord = { runId: options.runId, verdict, conditions };
 
   // An OUTPUT, not an input (see the Phase D plan's design decisions): no
   // command ever reads this file back to decide anything. It is written
   // through writeOwned like every other kernel-produced artefact, even into
-  // a run whose manifest already fails -- doing so cannot launder the prior
-  // corruption, since verifyManifest still reports every previously-known
+  // a run whose manifest already fails, since doing so cannot launder the
+  // prior corruption -- verifyManifest still reports every previously-known
   // bad path on the next call regardless of what gets added afterward.
   writeOwned(dir, 'qualification-record.json', JSON.stringify(record, null, 2) + '\n');
 

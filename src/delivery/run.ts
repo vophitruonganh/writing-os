@@ -59,7 +59,10 @@ function sha256Hex(content: string): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
-function runDirFor(root: string, runId: string): string {
+// Exported so src/delivery/verdict.ts can locate sibling run directories
+// that share the same brief (see siblingRunIds below) without a second
+// copy of the `.wos/run/<id>` path convention.
+export function runDirFor(root: string, runId: string): string {
   return join(root, ...RUN_ROOT_SEGMENTS, runId);
 }
 
@@ -109,6 +112,24 @@ export function writeOwned(dir: string, relPath: string, content: string): void 
   writeManifest(dir, { version: 1, files: withoutPrior });
 }
 
+// Every candidates/*.json path the manifest currently knows, with the hash
+// writeOwned recorded for it -- the one place lint and budget evidence (and
+// verdict.ts, re-checking both) go to answer "what candidate bytes were
+// actually on disk when this evidence was produced", instead of trusting a
+// lint or budget report's own claim about what it examined. Reads through
+// the manifest, not the live files, because a live re-hash would just
+// re-derive what verifyManifest's `tampered` check already covers -- this
+// answers a different question (are these the *current* candidates, not
+// are they *unmodified* candidates).
+export function manifestCandidateHashes(dir: string): Record<string, string> {
+  const manifest = readManifest(dir);
+  const hashes: Record<string, string> = {};
+  for (const file of manifest.files) {
+    if (file.path.startsWith('candidates/')) hashes[file.path] = file.sha256;
+  }
+  return hashes;
+}
+
 export function runStart(options: { briefPath: string; bindingsPath: string }): { runId: string; dir: string } {
   const bindings = loadBindings(options.bindingsPath);
   // Validating the brief here -- not just hashing its bytes -- means a run
@@ -141,6 +162,29 @@ export function runStart(options: { briefPath: string; bindingsPath: string }): 
   };
   writeOwned(dir, META_FILE, JSON.stringify(meta, null, 2) + '\n');
   return { runId, dir };
+}
+
+// The contract is pinned the first time a run sees one -- the first
+// `run submit --candidates` call -- and every later reader of a contract
+// for this run (a later submission, `budget check`, `delivery validate`)
+// is verified against that pin rather than trusted at face value. Mirrors
+// how `runStart` pins the brief hash into `meta.json` before any agent
+// artefact exists for the run; the gap this closes is that, unlike the
+// brief, the contract previously had a `meta.contractHash` field that was
+// always null and never written or checked by anything.
+export function pinContractHash(dir: string, meta: RunMeta, contractBytes: string): RunMeta {
+  const hash = `sha256:${sha256Hex(contractBytes)}`;
+  if (meta.contractHash === null) {
+    const pinned: RunMeta = { ...meta, contractHash: hash };
+    writeOwned(dir, META_FILE, JSON.stringify(pinned, null, 2) + '\n');
+    return pinned;
+  }
+  if (meta.contractHash !== hash) {
+    throw new InputError(
+      `run ${meta.runId} was pinned to a different contract at first submission; refusing a mismatched contract`,
+    );
+  }
+  return meta;
 }
 
 function readMeta(dir: string): RunMeta {
@@ -205,4 +249,21 @@ export function runStatus(runId: string, root: string): RunStatus {
     meta: readMeta(dir),
     manifest: verifyManifest(dir),
   };
+}
+
+// Every run id under `.wos/run/` that shares `runId`'s 12-hex base -- i.e.
+// every run `allocateRunId` ever produced for the same brief bytes, since a
+// run id is only ever `<base>` or `<base>-<n>`. `delivery validate`'s repair-
+// round cap (spec §4.5) is meant to bound how many times a brief's copy gets
+// relinted, not how many times any one run directory happens to have been
+// opened -- counting only the current directory let the cap reset for free
+// by starting a fresh run on the identical brief (Phase D review finding 8).
+export function siblingRunIds(root: string, runId: string): string[] {
+  const base = runId.split('-')[0]!;
+  const runsRoot = join(root, ...RUN_ROOT_SEGMENTS);
+  if (!existsSync(runsRoot)) return [];
+  return readdirSync(runsRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && (entry.name === base || entry.name.startsWith(`${base}-`)))
+    .map((entry) => entry.name)
+    .sort();
 }

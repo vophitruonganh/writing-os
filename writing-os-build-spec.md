@@ -116,8 +116,9 @@ stack self-hosted (GitLab, GLM 5.1/5.2), team 30–80 người (Dev/BA/PO/QA/UX)
 │   i18n files     (source of truth — trong repo sản phẩm)    │
 └───────────────────────────┬─────────────────────────────────┘
                             ▼
-│ GITLAB CI — chạy lại `wos lint` + `wos delivery validate`   │
-│ trên mỗi MR chạm i18n files (enforcement point cuối)        │
+│ GITLAB CI — chạy lại `wos lint` trên mỗi MR chạm i18n files │
+│ (enforcement point cuối). `wos delivery validate` CI job:   │
+│ chưa build, xem mục 3 và §4.5 -- Phase E                    │
 ```
 
 **Enforcement chỉ có một điểm chặn: CI.** Hook `PostToolUse` ở local là **cảnh báo**, không block.
@@ -228,7 +229,7 @@ fixture từ corpus thật** (Phase A cung cấp). Danh sách dưới là ứng 
 **Mỗi rule bắt buộc có:** ≥1 negative fixture (input sai phải fail) + ≥1 positive fixture
 (input đúng phải pass) trong `tests/fixtures/<rule-id>/`.
 
-### 4.4 Schemas (JSON Schema, đặt ở `schemas/`)
+### 4.4 Shapes (validator viết tay trong `src/delivery/`, không dùng JSON Schema)
 
 **copy-brief.json** — product truth, do người/agent điền trước khi generate:
 
@@ -267,9 +268,11 @@ kiểm nội dung. Không resolve được → `BLOCKED_BY_EVIDENCE`.
 }
 ```
 
-`glossary_version` được kernel **tính lại** lúc `delivery validate` và so với giá trị ghi trong
-contract. Lệch → verdict fail với `contract/glossary-drift`. Ghim mà không đối chiếu thì không
-phải ghim — đây là lỗi của v1.
+Contract's own `glossary_version` là thông tin cho người đọc, kernel không đọc lại field này
+lúc validate. Drift được kernel **tính lại** glossary hash lúc `delivery validate` và so với
+`meta.json.glossaryHash` — giá trị kernel tự tính và ghim tại `run start`, trước khi agent
+chạm vào run. Lệch → verdict fail với `contract/glossary-drift`. Ghim mà không đối chiếu thì
+không phải ghim — đây là lỗi của v1; so với field agent tự khai lại đúng là lỗi đó.
 
 ### 4.5 Run directory — cơ chế chống verdict giả
 
