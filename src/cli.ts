@@ -9,13 +9,14 @@ import { queryTerm, querySimilar } from './index/query.ts';
 import { buildReport, DEFAULT_MAX_CLUSTER_SIZE } from './index/report.ts';
 import { renderMarkdown } from './index/markdown.ts';
 import { compileGlossary } from './glossary/compile.ts';
-import { runLint } from './lint/run.ts';
+import { runLint, runLintForRun } from './lint/run.ts';
 import { writeBaseline } from './lint/baseline.ts';
 import { buildContextPacket } from './context/packet.ts';
 import { validateBrief } from './delivery/brief.ts';
 import { validateContract } from './delivery/contract.ts';
 import { runStart, runStatus } from './delivery/run.ts';
 import { submitCandidates, submitCurator } from './delivery/submit.ts';
+import { checkBudget } from './delivery/budget.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -79,6 +80,7 @@ export async function main(argv: string[]): Promise<number> {
             'run start',
             'run status',
             'run submit',
+            'budget check',
           ],
         }),
       );
@@ -160,6 +162,18 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (command === 'lint') {
       const bindingsPath = requireString(flags, 'bindings');
+      // `--run` switches the engine from corpus-mode to run-mode: findings
+      // come from a run's submitted candidates instead of the i18n corpus,
+      // and the report is written into the run directory through
+      // writeOwned rather than only printed -- this is the repair loop's
+      // evidence, per spec §4.5, not a one-off report.
+      if (flags.run !== undefined) {
+        const runId = requireString(flags, 'run');
+        const briefPath = requireString(flags, 'brief');
+        const { envelope, errorCount } = runLintForRun({ runId, bindingsPath, briefPath });
+        emit(envelope);
+        return errorCount > 0 ? 1 : 0;
+      }
       const baselinePath = flags.baseline === undefined ? undefined : requireString(flags, 'baseline');
       // `--file` filters the report to one file's findings without narrowing
       // the corpus the linters actually run over -- see runLint's
@@ -285,6 +299,19 @@ export async function main(argv: string[]): Promise<number> {
       }
       emit(makeEnvelope('run submit', [], { runId, written }));
       return 0;
+    }
+    if (command === 'budget check') {
+      const bindingsPath = requireString(flags, 'bindings');
+      const runId = requireString(flags, 'run');
+      const briefPath = requireString(flags, 'brief');
+      const contractPath = requireString(flags, 'contract');
+      const { report, findings } = checkBudget({ runId, bindingsPath, briefPath, contractPath });
+      emit(makeEnvelope('budget check', findings, { runId, report }));
+      // Gates like `lint`: a candidate that would need truncation is a
+      // finding, not just information, since it is exactly the fact
+      // `delivery validate`'s "truncation checked" condition (spec §4.5)
+      // depends on this command having surfaced.
+      return findings.length > 0 ? 1 : 0;
     }
     throw new InputError(`unknown command: ${command}`);
   } catch (error) {

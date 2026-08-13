@@ -1,4 +1,5 @@
-import { relative, resolve } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import type { Bindings } from '../config/bindings.ts';
 import { loadBindings } from '../config/bindings.ts';
 import { compileGlossary } from '../glossary/compile.ts';
@@ -8,6 +9,9 @@ import { resolveComponentType } from '../index/schema.ts';
 import type { Envelope, Finding } from '../envelope.ts';
 import { makeEnvelope } from '../envelope.ts';
 import { InputError } from '../errors.ts';
+import { validateBrief } from '../delivery/brief.ts';
+import { runStatus, writeOwned } from '../delivery/run.ts';
+import { listSubmittedCandidates } from '../delivery/budget.ts';
 import { REGISTRY } from './registry.ts';
 import { loadContentPack } from './rules/content.ts';
 import type { LintTarget, Rule, RuleContext } from './types.ts';
@@ -110,6 +114,39 @@ function compareFindings(a: Finding, b: Finding): number {
   );
 }
 
+// Shared by both the corpus-mode engine (runLint) and the run-mode engine
+// (runLintForRun, below): stamp each rule's findings with the severity
+// config resolves for it, drop anything resolved to 'off', then sort so
+// output order never depends on rule return order or registry order.
+function executeRules(ctx: RuleContext, rules: Rule[]): Finding[] {
+  const findings: Finding[] = [];
+  for (const rule of rules) {
+    const severity = resolveSeverity(ctx.bindings, rule);
+    const raw = rule.check(ctx);
+    if (severity === 'off') {
+      // The rule still runs -- see runLint's identical comment below for why
+      // a rule silently never executing must not be indistinguishable from
+      // one correctly turned off.
+      continue;
+    }
+    for (const finding of raw) {
+      findings.push({ ...finding, severity });
+    }
+  }
+  findings.sort(compareFindings);
+  return findings;
+}
+
+function countBySeverity(findings: Finding[]): { errorCount: number; warnCount: number } {
+  let errorCount = 0;
+  let warnCount = 0;
+  for (const finding of findings) {
+    if (finding.severity === 'error') errorCount++;
+    else if (finding.severity === 'warn') warnCount++;
+  }
+  return { errorCount, warnCount };
+}
+
 export function runLint(options: {
   bindingsPath: string;
   baselinePath?: string;
@@ -130,21 +167,7 @@ export function runLint(options: {
   const content = loadContentPack(bindings);
   const ctx: RuleContext = { bindings, glossary, targets, content };
 
-  const findings: Finding[] = [];
-  for (const rule of rules) {
-    const severity = resolveSeverity(bindings, rule);
-    const raw = rule.check(ctx);
-    if (severity === 'off') {
-      // The rule still runs -- 'off' only means its output never reaches
-      // the envelope. A rule that silently never executes would be
-      // impossible to tell apart from a mis-registered one.
-      continue;
-    }
-    for (const finding of raw) {
-      findings.push({ ...finding, severity });
-    }
-  }
-  findings.sort(compareFindings);
+  const findings = executeRules(ctx, rules);
 
   // Baseline ratchet (spec §4.6): a dirty corpus adopts the gate
   // incrementally by suppressing findings it already knew about at the time
@@ -160,12 +183,7 @@ export function runLint(options: {
       ? survivors
       : filterByFile(survivors, targets, bindings, options.filePath);
 
-  let errorCount = 0;
-  let warnCount = 0;
-  for (const finding of scoped) {
-    if (finding.severity === 'error') errorCount++;
-    else if (finding.severity === 'warn') warnCount++;
-  }
+  const { errorCount, warnCount } = countBySeverity(scoped);
 
   const envelope = makeEnvelope('lint', scoped, {
     product: bindings.product,
@@ -179,4 +197,109 @@ export function runLint(options: {
   });
 
   return { envelope, errorCount, warnCount, targets };
+}
+
+// i18n/missing-locale groups findings by `target.key`, assuming the same key
+// denotes the same content across locales -- true for a real i18n key, false
+// for a submitted candidate: submit.ts (Task 3) gives each candidate a
+// locale-embedded id (`en-1`, `vi-1`, ...), so every key belongs to exactly
+// one locale by construction and the rule would report every single
+// candidate as missing in every other configured locale. The question that
+// rule exists to answer for a run -- does every contract locale have a
+// candidate at all -- is spec §4.5's own verdict row, answered directly by
+// scanning `candidates/` (Task 5), not by running this rule against drafts
+// that were never meant to line up 1:1 across locale.
+const RUN_RULES = REGISTRY.filter((rule) => rule.id !== 'i18n/missing-locale');
+
+const LINT_ROUND_FILE = /^(\d{3})\.json$/;
+
+// The repair-round count spec §4.5 requires is the number of files actually
+// on disk under `lint/`, never a counter threaded through the call --
+// counting the directory is what makes the number impossible to fake by
+// lying about how many rounds already ran.
+function nextLintRound(dir: string): number {
+  const lintDir = join(dir, 'lint');
+  if (!existsSync(lintDir)) return 0;
+  return readdirSync(lintDir).filter((name) => LINT_ROUND_FILE.test(name)).length;
+}
+
+function buildTargetsFromRunCandidates(dir: string, product: string, componentType: string): LintTarget[] {
+  const candidates = listSubmittedCandidates(dir);
+  // A round written over zero candidates would report a trivial pass --
+  // indistinguishable, to a later reader, from a round that genuinely
+  // checked something. Refusing to write it is what keeps "nothing
+  // submitted yet" from reading as "linted clean".
+  if (candidates.length === 0) {
+    throw new InputError(`run has no submitted candidates to lint: ${dir}`);
+  }
+  return candidates.map((candidate) => ({
+    product,
+    locale: candidate.locale,
+    file: `candidates/${candidate.locale}.json`,
+    key: candidate.id,
+    text: candidate.text.normalize('NFC'),
+    componentType,
+  }));
+}
+
+// A run whose manifest already fails to verify must not accept new lint
+// evidence -- the same principle submit.ts's assertRunIntact applies to
+// candidate and curator submissions, since a lint round is written into the
+// same manifest-tracked directory through the same writeOwned choke point.
+function assertRunUsable(runId: string, root: string): string {
+  const status = runStatus(runId, root);
+  if (!status.manifest.ok) {
+    throw new InputError(
+      `run ${runId} failed manifest verification ` +
+        `(tampered: ${status.manifest.tampered.length}, unknown: ${status.manifest.unknown.length}, missing: ${status.manifest.missing.length}); ` +
+        'refusing to add further evidence',
+    );
+  }
+  return status.dir;
+}
+
+// `wos lint --run <id>`: runs the same rule engine as corpus-mode `wos
+// lint`, but over a run's submitted candidates instead of the corpus, and
+// writes the result into `lint/<n>.json` through writeOwned so the manifest
+// -- and therefore delivery validate's verdict -- can only ever see rounds
+// the kernel itself produced.
+export function runLintForRun(options: {
+  runId: string;
+  bindingsPath: string;
+  briefPath: string;
+  // Test-only escape hatch, mirroring runLint's own -- exercises engine
+  // mechanics against a private rule set instead of RUN_RULES.
+  rules?: Rule[];
+}): { envelope: Envelope; errorCount: number; warnCount: number; index: number } {
+  const bindings = loadBindings(options.bindingsPath);
+  // componentType comes from the brief, not from any per-candidate claim --
+  // every candidate in a run drafts the same brief, so there is exactly one
+  // componentType for the whole run, the same fact runStart itself already
+  // trusted when it validated this brief before the run could begin.
+  const brief = validateBrief(options.briefPath, bindings);
+  const dir = assertRunUsable(options.runId, bindings.root);
+  const rules = options.rules ?? RUN_RULES;
+  rejectUnknownRuleIds(bindings, rules);
+
+  const glossary = compileGlossary(bindings);
+  const targets = buildTargetsFromRunCandidates(dir, bindings.product, brief.componentType);
+  const content = loadContentPack(bindings);
+  const ctx: RuleContext = { bindings, glossary, targets, content };
+  const findings = executeRules(ctx, rules);
+  const { errorCount, warnCount } = countBySeverity(findings);
+
+  const index = nextLintRound(dir);
+  const envelope = makeEnvelope('lint', findings, {
+    product: bindings.product,
+    run: options.runId,
+    round: index,
+    strings: targets.length,
+    rules: rules.length,
+    errorCount,
+    warnCount,
+    glossaryHash: glossary.hash,
+  });
+  writeOwned(dir, `lint/${String(index).padStart(3, '0')}.json`, JSON.stringify(envelope, null, 2) + '\n');
+
+  return { envelope, errorCount, warnCount, index };
 }

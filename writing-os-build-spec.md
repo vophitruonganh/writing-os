@@ -178,6 +178,8 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos run status --bindings <f> --run <id>` | Đọc `meta.json` của một run và kết quả `verifyManifest` — chỉ báo cáo, không gate | D |
 | `wos run submit --run <id> --candidates <f>` | Agent nộp candidates; kernel validate shape + locale nằm trong contract + tối đa 3/locale, rồi ghi qua `writeOwned` — agent không tự ghi vào run directory | D |
 | `wos run submit --run <id> --curator <f>` | Agent nộp curator findings; kernel validate shape + `status` hợp lệ, ghi qua `writeOwned` — kernel chỉ đếm `status`, không diễn giải nội dung | D |
+| `wos lint --run <id> --brief <f>` | Chạy linter engine trên candidates đã nộp của một run (loại `i18n/missing-locale` — key theo-locale của candidate không mang nghĩa "cùng nội dung khác locale" mà rule đó giả định); ghi `lint/<n>.json` qua `writeOwned`, `n` đếm từ số file đã có trong `lint/` | D |
+| `wos budget check --run <id> --brief <f> --contract <f>` | Tính truncation cho candidates đã nộp so với budget hiệu lực (nhỏ hơn giữa `contract.length_budget.chars_max` và `bindings.budgets[component_type]`), đếm code point trên text đã NFC; ghi `budget.json` qua `writeOwned`; từ chối ghi nếu run chưa có candidate nào | D |
 | `wos delivery validate <run-id>` | Emit verdict từ artefact trong run directory | D |
 
 Lưu ý `wos delivery validate` nhận **run id**, không nhận file JSON do agent nộp. Đây là hệ quả

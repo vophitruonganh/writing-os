@@ -1,0 +1,4 @@
+[
+  { "locale": "en", "text": "We could not process the payment right now because the payment gateway did not respond in time and the connection to the card network timed out before authorization completed successfully." },
+  { "locale": "vi", "text": "Thanh toán không thành công. Thẻ của bạn chưa bị trừ tiền, hãy thử lại." }
+]
