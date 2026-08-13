@@ -17,5 +17,6 @@
       "../../../knowledge/factory/glossary.jsonc",
       "writing/glossary.jsonc"
     ]
-  }
+  },
+  "content": { "pack": "../../../knowledge/factory/content.jsonc" }
 }

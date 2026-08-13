@@ -7,17 +7,9 @@ import type { Envelope, Finding } from '../envelope.ts';
 import { makeEnvelope } from '../envelope.ts';
 import { InputError } from '../errors.ts';
 import { REGISTRY } from './registry.ts';
-import type { ContentPack, LintTarget, Rule, RuleContext } from './types.ts';
+import { loadContentPack } from './rules/content.ts';
+import type { LintTarget, Rule, RuleContext } from './types.ts';
 import { resolveSeverity } from './types.ts';
-
-// No rule shipped by Task 2 reads the content pack; it exists so
-// RuleContext's shape is final now. Task 4 replaces this with a loader over
-// knowledge/factory/content.jsonc (via a bindings-configured path).
-const EMPTY_CONTENT_PACK: ContentPack = {
-  placeholderMarkers: [],
-  bannedPhrases: {},
-  styleGroups: {},
-};
 
 function buildTargets(bindings: Bindings): LintTarget[] {
   return readCorpus(bindings).map((record) => {
@@ -77,7 +69,8 @@ export function runLint(options: {
 
   const glossary = compileGlossary(bindings);
   const targets = buildTargets(bindings);
-  const ctx: RuleContext = { bindings, glossary, targets, content: EMPTY_CONTENT_PACK };
+  const content = loadContentPack(bindings);
+  const ctx: RuleContext = { bindings, glossary, targets, content };
 
   const findings: Finding[] = [];
   let errorCount = 0;

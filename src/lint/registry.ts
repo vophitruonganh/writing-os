@@ -1,8 +1,10 @@
+import { bannedPhraseRule, placeholderRule } from './rules/content.ts';
 import {
   concatenationTrapRule,
   missingLocaleRule,
   missingVariableRule,
 } from './rules/i18n.ts';
+import { overBudgetRule } from './rules/length.ts';
 import type { Rule } from './types.ts';
 
 // The static rule list `runLint` runs by default. Populated task-by-task as
@@ -14,4 +16,11 @@ import type { Rule } from './types.ts';
 // Deliberately free of any import from './run.ts': `run.ts` imports this
 // module to get its default rule set, and a reverse edge here would make
 // that a cycle.
-export const REGISTRY: Rule[] = [concatenationTrapRule, missingLocaleRule, missingVariableRule];
+export const REGISTRY: Rule[] = [
+  bannedPhraseRule,
+  placeholderRule,
+  concatenationTrapRule,
+  missingLocaleRule,
+  missingVariableRule,
+  overBudgetRule,
+];

@@ -9,6 +9,7 @@
   "i18n": [
     { "path": "locales/{locale}/*.json", "format": "nested-json" }
   ],
-  "componentMap": {},
-  "budgets": {}
+  "componentMap": { "label": "length.*" },
+  "budgets": { "label": 15 },
+  "content": { "pack": "../../../knowledge/factory/content.jsonc" }
 }

@@ -8,5 +8,19 @@
     "trailingColon": "Select an option:",
     "endsWithPeriod": "Your changes have been saved.",
     "endsWithQuestion": "Would you like to continue?"
+  },
+  "length": {
+    "overBudget": "This label text is way too long for the configured budget",
+    "withinBudget": "Save",
+    "nfdRegression": "Delete"
+  },
+  "content": {
+    "placeholderTodo": "TODO update this copy before ship",
+    "placeholderSubstring": "Choose size: xxxlarge",
+    "placeholderXxx": "Size: xxx",
+    "placeholderBracket": "Enter your name [placeholder]",
+    "placeholderWordOnly": "This is a placeholder for testing",
+    "bannedPhrase": "Click here to continue",
+    "clean": "Your order has shipped"
   }
 }

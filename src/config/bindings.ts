@@ -8,6 +8,15 @@ export type I18nSource = { path: string; format: 'flat-json' | 'nested-json' };
 
 export type GlossarySection = { layers: string[] };
 
+// A single content pack path (placeholder markers, banned phrases, style
+// groups -- see src/lint/types.ts's ContentPack), relative to `root`. Unlike
+// glossary.layers this is not layered: Phase B ships one factory pack and
+// leaves layering content packs to whichever later phase actually needs it.
+// `null` means "no pack configured" -- the content rules then see an empty
+// pack and simply never fire, rather than the loader inventing a default
+// path a product never asked for.
+export type ContentSection = { pack: string | null };
+
 // Per-rule severity overrides. Only the *shape* is validated here (an
 // object of rule id -> one of the three severities) -- checking that each
 // id actually names a known rule needs the active rule set (the real
@@ -24,6 +33,7 @@ export type Bindings = {
   budgets: Record<string, number>;
   glossary: GlossarySection;
   lint: LintSection;
+  content: ContentSection;
   root: string;
 };
 
@@ -71,6 +81,7 @@ export function loadBindings(path: string): Bindings {
     budgets: asNumberRecord(parsed.budgets, path, 'budgets'),
     glossary: asGlossarySection(parsed.glossary, path),
     lint: asLintSection(parsed.lint, path),
+    content: asContentSection(parsed.content, path),
     root: dirname(dirname(path)),
   };
 }
@@ -123,6 +134,19 @@ function asLintSection(value: unknown, path: string): LintSection {
     }
   }
   return { severity: severity as Record<string, Severity> };
+}
+
+function asContentSection(value: unknown, path: string): ContentSection {
+  if (value === undefined) return { pack: null };
+  if (!isPlainObject(value)) {
+    throw new InputError(`${path}: content must be an object`);
+  }
+  const pack = value.pack;
+  if (pack === undefined || pack === null) return { pack: null };
+  if (typeof pack !== 'string' || pack.length === 0) {
+    throw new InputError(`${path}: content.pack must be a non-empty string`);
+  }
+  return { pack };
 }
 
 function asNumberRecord(value: unknown, path: string, field: string): Record<string, number> {

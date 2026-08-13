@@ -1,0 +1,12 @@
+// Factory-default content pack: placeholder markers and banned phrases every
+// product inherits by pointing bindings.jsonc's `content.pack` at this file
+// (or a product-level file that copies and extends it -- Phase B does not
+// layer content packs the way glossary.layers does).
+//
+// Deliberately small, like the factory glossary: a starting point teams
+// extend in their own project store, not a dictionary to grow phrase by
+// phrase from here.
+{
+  "placeholderMarkers": ["lorem ipsum", "TODO", "TBD", "FIXME", "xxx", "[placeholder]"],
+  "bannedPhrases": { "en": ["click here"], "vi": [] }
+}

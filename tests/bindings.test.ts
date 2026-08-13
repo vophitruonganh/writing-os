@@ -12,6 +12,7 @@ test('loads the fixture bindings', () => {
   assert.equal(b.budgets.button, 25);
   assert.deepEqual(b.glossary.layers, []);
   assert.deepEqual(b.lint.severity, {});
+  assert.equal(b.content.pack, null);
 });
 
 test('loads a glossary.layers array in order', () => {
@@ -61,5 +62,17 @@ test('rejects a lint.severity value outside error, warn, off', () => {
   assert.throws(
     () => loadBindings('tests/fixtures/bad-bindings-lint-severity.jsonc'),
     /lint\.severity\.some\/rule must be one of error, warn, off/,
+  );
+});
+
+test('loads a content.pack path', () => {
+  const b = loadBindings('tests/fixtures/newproduct/writing/bindings.jsonc');
+  assert.equal(b.content.pack, '../../../knowledge/factory/content.jsonc');
+});
+
+test('rejects a content.pack that is not a string', () => {
+  assert.throws(
+    () => loadBindings('tests/fixtures/bad-bindings-content-pack.jsonc'),
+    /content\.pack must be a non-empty string/,
   );
 });

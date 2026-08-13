@@ -7,5 +7,13 @@
     "trailingColon": "Chọn một tùy chọn",
     "endsWithPeriod": "Thay đổi của bạn đã được lưu.",
     "endsWithQuestion": "Bạn có muốn tiếp tục không?"
+  },
+  "length": {
+    "overBudget": "Xác nhận xóa vĩnh viễn dữ liệu",
+    "withinBudget": "Lưu",
+    "nfdRegression": "Xóa vĩnh viễn"
+  },
+  "content": {
+    "clean": "Đơn hàng của bạn đã được giao"
   }
 }

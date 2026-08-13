@@ -15,6 +15,7 @@ function makeBindings(root: string, layers: string[]): Bindings {
     budgets: {},
     glossary: { layers },
     lint: { severity: {} },
+    content: { pack: null },
     root,
   };
 }
