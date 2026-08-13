@@ -1,0 +1,605 @@
+# writing-os — Build Specification
+
+> **Cách dùng file này:** đặt ở root repo, tham chiếu từ `CLAUDE.md` của repo
+> (`Đọc writing-os-build-spec.md trước khi làm bất kỳ task nào`). Mỗi session code làm việc
+> theo đúng một Phase ở mục 9 — không nhảy phase, không mở rộng scope ngoài Definition of Done.
+
+- **Status:** v2 — đã chốt kiến trúc và thứ tự build, chưa bắt đầu code
+- **Reference pattern:** https://github.com/jangtrinh/design-os (mượn kiến trúc, không mượn maturity claims)
+- **Ngày:** 2026-08-13
+
+### Thay đổi so với v1
+
+v1 đúng ở tầng nguyên tắc nhưng có ba lỗi thiết kế và một lỗi thứ tự. v2 sửa cả bốn:
+
+| # | Vấn đề trong v1 | Sửa trong v2 |
+|---|---|---|
+| 1 | Kernel phát verdict dựa trên field do chính agent ghi (`system_behavior_verified`, `truncation_checked`, `repair_rounds`) — gate là hình thức | Kernel sở hữu run directory `.wos/run/<id>/`, tự sản xuất mọi bằng chứng nó dùng để phán. Xem mục 4.5 |
+| 2 | Không có baseline — bật CI trên corpus cũ sẽ ra hàng nghìn finding, team tắt cổng | Baseline ratchet có sẵn trong lệnh lint từ đầu; brownfield rollout là phase riêng. Xem mục 4.6 |
+| 3 | Cổng "domain-agnostic" không bắt được vi phạm nó sinh ra để bắt (mục 4.3 của v1 hardcode chuỗi tiếng Việt vào kernel) | Cổng đổi thành: cấm string literal ngôn ngữ tự nhiên trong `src/`. Xem mục 2, nguyên tắc 2 |
+| 4 | Xây contract/verdict (Phase 0) trước khi biết brief thật trông thế nào; corpus (Phase 2) đến sau | Đảo: corpus → glossary → lint → plugin → contract/verdict → brownfield → cross-product. Xem mục 9 |
+
+**Bối cảnh đã chốt (ảnh hưởng trực tiếp đến thứ tự build):** hệ có **cả sản phẩm mới đang làm lẫn sản phẩm cũ đã chạy**. Hai loại này giữ hai vai khác nhau và không được trộn:
+
+- **Sản phẩm cũ = nguồn tri thức.** Index để rút canonical term, đo drift, seed glossary. **Read-only, không gate** cho tới Phase E.
+- **Sản phẩm mới = nơi cổng chạy thật đầu tiên.** Corpus sạch nên linter chạy ở mức `error` ngay từ ngày đầu, không cần baseline.
+
+Tách vai như vậy khiến hai luồng không chặn nhau, và cổng được chứng minh trên corpus sạch trước khi phải đối mặt với corpus bẩn.
+
+---
+
+## 1. Mục tiêu & phạm vi
+
+Xây một hệ thống UI/UX writing theo pattern của design-os: người dùng mô tả nhu cầu bằng
+ngôn ngữ tự nhiên trong agent CLI (Claude Code), hệ thống generate copy đúng voice/terminology
+của sản phẩm, và **mọi output phải đi qua deterministic gates trước khi được coi là đạt**.
+
+Sản phẩm cuối gồm 3 artifact từ 1 repo:
+
+1. **`wos` kernel** — npm CLI, deterministic, dùng chung cho agent runtime và GitLab CI
+2. **Claude Code plugin** — distribution unit chính: commands + agents + skills + hooks
+3. **MCP server** (optional, phase cuối) — wrapper mỏng trên kernel + corpus index, cho các surface ngoài Claude Code
+
+**Non-goals (v1):**
+
+- Không build CMS/TMS riêng — i18n files trong repo sản phẩm là source of truth
+- Không build UI web cho writer — thao tác qua agent CLI và GitLab MR
+- Không claim tự động hóa hoàn toàn — human ratify glossary, human review MR
+
+**Bối cảnh vận hành:** 4 sản phẩm interconnected, 100+ services, song ngữ VI/EN,
+stack self-hosted (GitLab, GLM 5.1/5.2), team 30–80 người (Dev/BA/PO/QA/UX).
+
+---
+
+## 2. Nguyên tắc kiến trúc (bất biến — mọi PR vi phạm là reject)
+
+1. **Model không bao giờ đứng ở tầng verdict, và không bao giờ sản xuất bằng chứng cho verdict.**
+   Verdict (`QUALIFIED` / `DRAFT_WITH_CONCERNS` / `BLOCKED_BY_EVIDENCE`) chỉ được emit bởi kernel,
+   và kernel chỉ đọc artefact do **chính nó** ghi ra, hoặc do **người** ký. Field nào agent tự khai
+   thì kernel không được dùng để phán. Đây là điểm v1 sai và là nguyên tắc quan trọng nhất của file này.
+
+2. **Kernel domain-agnostic tuyệt đối.** Domain knowledge chỉ tồn tại dưới dạng data pack ở
+   `knowledge/` hoặc project store. Cổng enforce: test fail build nếu `src/` chứa **string literal
+   ngôn ngữ tự nhiên** — cụ thể là literal chứa ký tự ngoài ASCII, hoặc literal khớp danh sách
+   cấm trong `tests/domain-leak.rules.json` (ví dụ "click here", "oops"). Chỉ có literal thuộc
+   whitelist kỹ thuật (rule id, tên field, thông báo lỗi CLI) được phép. Cổng "src/ không import
+   knowledge/" của v1 là cổng chết vì `knowledge/` là data chứ không phải module — bỏ.
+
+3. **Emitter + linter cùng commit.** Mọi standard mới (rule viết, format, constraint) phải ship
+   kèm lint rule + negative fixture trong cùng một commit. Rule chỉ nằm trong prose = không tồn tại.
+
+4. **i18n files là source of truth.** Copy được ghi vào i18n files (JSON/YAML/ARB) trong repo sản
+   phẩm, đi qua MR review như code.
+
+5. **VI/EN là dimension gốc của contract**, không phải bước dịch cuối. Writer generate per-locale
+   theo cùng structure contract. Dịch word-by-word là anti-pattern bị lint chặn.
+
+6. **Writer/Curator tách biệt cơ học.** Hai agent khác system prompt, không share context; curator
+   bị `disallowedTools: Write, Edit` — không thể sửa artifact.
+
+7. **Kernel: zero runtime deps, no network, no model calls.** Mọi command trả JSON envelope +
+   stable exit code (0 = pass, 1 = fail có finding, 2 = invalid input).
+
+8. **Cổng mới vào ở mức `warn`, lên `error` sau khi đo false positive.** Không rule nào được
+   sinh ra ở mức `error` trừ khi có fixture từ corpus thật. Áp dụng cho mọi heuristic rule.
+
+---
+
+## 3. Kiến trúc 4 plane
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ ENTRY SURFACES                                              │
+│   /copy:* intent · Figma/screenshots · evidence (tickets)   │
+└───────────────────────────┬─────────────────────────────────┘
+                            ▼
+┌─────────────────────────────────────────────────────────────┐
+│ ORCHESTRATION — host agent (Claude Code / GLM)              │
+│   ┌──────────────────┐        ┌──────────────────────────┐  │
+│   │ copy-writer      │        │ copy-curator             │  │
+│   │ generate theo    │        │ chấm độc lập, có evidence│  │
+│   │ contract         │        │ disallowedTools: Write   │  │
+│   └──────────────────┘        └──────────────────────────┘  │
+└───────────────────────────┬─────────────────────────────────┘
+                            ▼  (Bash → wos CLI)
+┌─────────────────────────────────────────────────────────────┐
+│ KERNEL `wos` — deterministic, zero model calls              │
+│   linters · schema validators · glossary compiler ·         │
+│   corpus index · string-store adapter · RUN DIRECTORY       │
+└───────────────────────────┬─────────────────────────────────┘
+                            ▼
+┌─────────────────────────────────────────────────────────────┐
+│ DATA STORES                                                 │
+│   knowledge core (patterns, domain packs — trong plugin)    │
+│   project store  (writing/ — trong repo sản phẩm)           │
+│   run store      (.wos/run/ — kernel sở hữu, gitignored)    │
+│   i18n files     (source of truth — trong repo sản phẩm)    │
+└───────────────────────────┬─────────────────────────────────┘
+                            ▼
+│ GITLAB CI — chạy lại `wos lint` + `wos delivery validate`   │
+│ trên mỗi MR chạm i18n files (enforcement point cuối)        │
+```
+
+**Enforcement chỉ có một điểm chặn: CI.** Hook `PostToolUse` ở local là **cảnh báo**, không block.
+Lý do: dev thêm key i18n liên tục trong lúc code; hook block sẽ khiến người ta tắt plugin trong
+tuần đầu. Cổng chặn phải ở nơi không tắt được, tức là CI.
+
+---
+
+## 4. Artifact 1 — Kernel `wos` (npm CLI)
+
+### 4.1 Yêu cầu kỹ thuật
+
+- TypeScript strict, build bằng tsup, **zero runtime dependencies**
+- Không network, không model call, không đọc env ngoài `--flags` và stdin
+- Output: JSON envelope thống nhất `{ command, verdict, findings[], meta }`
+- Exit codes: `0` pass · `1` fail có findings · `2` invalid input/schema
+- Mọi lint rule có id ổn định dạng `term/forbidden-synonym`, `i18n/missing-variable`
+- Mọi finding có `severity: "error" | "warn"`, đọc từ config, không hardcode
+- Node ≥ 24 (dùng `node:sqlite` built-in cho corpus index). **Phải xác nhận GitLab runner
+  chạy Node 24 trước khi chốt Phase A** — nếu không, index chuyển sang file format riêng.
+
+**Config format — quyết định đã chốt:** mọi config do người viết dùng **JSONC** (JSON + comment),
+parse bằng comment-stripper viết trong kernel (~60 dòng, có unit test). Không dùng YAML: Node
+không có parser built-in, và vendoring một YAML parser đầy đủ là rủi ro không tương xứng.
+Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang **một** dependency YAML
+được pin — nhưng phải là ADR có ý thức, không phải trôi dạt.
+
+### 4.2 Commands
+
+| Command | Chức năng | Phase |
+|---|---|---|
+| `wos index build` | Build corpus index (SQLite) từ i18n files | A |
+| `wos index query` | Query index: term frequency, cluster, drift | A |
+| `wos index query --similar <text>` | Tìm string đã tồn tại gần giống — chống tạo trùng | A |
+| `wos index report` | Báo cáo inconsistency để human ratify | A |
+| `wos glossary compile` | Compile chuỗi inheritance thành glossary phẳng đã resolve, kèm provenance | B |
+| `wos lint <files\|dir>` | Chạy toàn bộ linters trên strings/i18n files | B |
+| `wos lint --baseline <f>` | Chỉ report vi phạm mới so với baseline | B |
+| `wos baseline write` | Ghi baseline từ trạng thái hiện tại | E |
+| `wos context` | In context packet cho agent, có scope theo component_type/surface | C |
+| `wos brief validate <f>` | Validate `copy-brief.json` theo schema | D |
+| `wos contract validate <f>` | Validate `copy-contract.json` | D |
+| `wos run start` / `wos run status` | Mở/đọc run directory — kernel sở hữu vòng đời delivery | D |
+| `wos delivery validate <run-id>` | Emit verdict từ artefact trong run directory | D |
+
+Lưu ý `wos delivery validate` nhận **run id**, không nhận file JSON do agent nộp. Đây là hệ quả
+trực tiếp của nguyên tắc 1.
+
+### 4.3 Linters
+
+Rule set tách theo locale (`style/vi/*`, `style/en/*`). **Không rule nào được viết trước khi có
+fixture từ corpus thật** (Phase A cung cấp). Danh sách dưới là ứng viên, không phải cam kết.
+
+**term-lint** (data: glossary đã compile)
+- `term/forbidden-synonym` — dùng term bị cấm thay vì canonical
+- `term/canonical-casing` — sai casing của canonical term
+- `term/cross-product-drift` — cùng concept khác term giữa các sản phẩm (cần unified index, Phase F)
+
+**content-lint** (data: `knowledge/packs/*/banned-phrases.jsonc`, **không nằm trong `src/`**)
+- `content/placeholder` — lorem ipsum, TODO, `xxx`, `[placeholder]`
+- `content/banned-phrase` — khớp danh sách cấm từ data pack
+- `content/vague-error` — error message không có action tiếp theo (heuristic, vào ở mức `warn`)
+
+**length-lint**
+- `length/over-budget` — vượt char budget theo component type (đọc từ `bindings.jsonc`)
+- Budget mặc định: button 25 · tooltip 80 · push notification 120 · toast 90 (override per product)
+
+**i18n-lint**
+- `i18n/missing-variable` — placeholder `{count}` có ở locale này, mất ở locale kia
+- `i18n/missing-locale` — key có EN nhưng thiếu VI (hoặc ngược lại)
+- `i18n/expansion-ratio` — bản một locale dài hơn locale kia quá ngưỡng. **Ngưỡng theo
+  component type, không phải hằng số toàn cục** — button chặt hơn body text nhiều. Giá trị
+  khởi tạo lấy từ phân phối thật đo ở Phase A, không đặt tay
+- `i18n/concatenation-trap` — string kết thúc lửng để nối chuỗi runtime (anti-pattern)
+
+**style-lint**
+- `style/en/sentence-case-button` — button EN phải sentence case
+- `style/en/no-title-case` — heading không Title Case
+- `style/*/punctuation-button` — button không kết thúc bằng dấu chấm
+- `style/vi/no-word-by-word` — heuristic phát hiện dịch máy word-by-word. **Vào ở mức `warn`
+  bắt buộc.** Danh sách calque nằm ở data pack, sinh từ corpus Phase A, và phải đo false
+  positive rate trên corpus thật trước khi cân nhắc lên `error`
+
+**Mỗi rule bắt buộc có:** ≥1 negative fixture (input sai phải fail) + ≥1 positive fixture
+(input đúng phải pass) trong `tests/fixtures/<rule-id>/`.
+
+### 4.4 Schemas (JSON Schema, đặt ở `schemas/`)
+
+**copy-brief.json** — product truth, do người/agent điền trước khi generate:
+
+```jsonc
+{
+  "id": "brief-payment-timeout-001",
+  "component_type": "error-message",
+  "product": "product-a",
+  "surface": "checkout / payment step",
+  "product_truth": {
+    "what_happened": "gateway timeout sau 30s",
+    "user_state": "đã nhập thông tin thẻ, chưa bị charge",
+    "recovery_path": "retry được ngay; đơn giữ 15 phút"
+  },
+  "locales": ["vi", "en"],
+  "evidence_refs": ["ticket-4521", "writing/evidence/payment-timeout.md"]
+}
+```
+
+**Đã bỏ `system_behavior_verified`.** Boolean tự khai không phải bằng chứng. Thay bằng:
+`evidence_refs` phải không rỗng, và mỗi ref phải resolve được — hoặc là đường dẫn file tồn tại
+trong repo, hoặc khớp pattern ticket khai trong `bindings.jsonc`. Kernel kiểm sự tồn tại, không
+kiểm nội dung. Không resolve được → `BLOCKED_BY_EVIDENCE`.
+
+**copy-contract.json** — sinh từ brief sau grounding:
+
+```jsonc
+{
+  "brief_id": "brief-payment-timeout-001",
+  "structure_contract": ["what_happened", "reassurance", "next_action"],
+  "length_budget": { "chars_max": 160 },
+  "tone": { "context": "error", "register": "calm-direct" },
+  "glossary_version": "sha256:...",
+  "locales": ["vi", "en"],
+  "forbidden": ["..."]
+}
+```
+
+`glossary_version` được kernel **tính lại** lúc `delivery validate` và so với giá trị ghi trong
+contract. Lệch → verdict fail với `contract/glossary-drift`. Ghim mà không đối chiếu thì không
+phải ghim — đây là lỗi của v1.
+
+### 4.5 Run directory — cơ chế chống verdict giả
+
+Đây là thay đổi thiết kế quan trọng nhất của v2.
+
+`wos run start` tạo `.wos/run/<id>/` (gitignored) và trả run id. Từ đó mọi lệnh kernel chạy
+trong run đó **tự ghi artefact của nó vào đây**. Agent không được ghi vào thư mục này; kernel
+từ chối artefact có mtime/hash không khớp thứ nó ghi.
+
+```
+.wos/run/<id>/
+├── meta.json              # kernel ghi: run id, thời điểm, contract hash, glossary hash
+├── lint/000.json          # kernel ghi mỗi lần `wos lint` chạy trong run
+├── lint/001.json
+├── budget.json            # kernel tự tính truncation từ char budget + width table
+├── candidates/            # agent ghi qua `wos run submit`, kernel hash lại
+└── curator.json           # findings từ curator, nộp qua `wos run submit`
+```
+
+**Verdict rules (hard-coded trong kernel), tất cả suy ra từ artefact kernel sở hữu:**
+
+| Điều kiện | Nguồn (ai sản xuất) |
+|---|---|
+| Mọi linter pass | `lint/<n>.json` mới nhất — **kernel ghi** |
+| `repair_rounds ≤ 3` | đếm số file trong `lint/` — **kernel đếm** |
+| Mọi locale trong contract có candidate | quét `candidates/` — **kernel quét** |
+| Truncation đã kiểm | `budget.json` — **kernel tính** từ `bindings.jsonc` |
+| Glossary chưa drift | hash tính lại lúc validate — **kernel tính** |
+| 0 unresolved curator finding | `curator.json` — **curator nộp**, kernel chỉ đếm `status` |
+| Evidence tồn tại | resolve `evidence_refs` của brief — **kernel resolve** |
+
+Chỉ hai thứ đến từ ngoài kernel: candidates (text, không phải verdict input) và curator findings
+(kernel chỉ đếm số finding chưa resolve, không diễn giải nội dung). Không còn field nào agent
+tự khai mà ảnh hưởng đến verdict.
+
+**Repair loop:** mỗi vòng sửa **tất cả** finding, không phải "finding tệ nhất" như v1 — với 5
+finding và cap 3 vòng thì cách của v1 không bao giờ hội tụ.
+
+### 4.6 Baseline ratchet
+
+`wos lint --baseline writing/lint-baseline.json` chỉ report vi phạm **không có** trong baseline.
+Baseline lưu `{ rule_id, file, key, hash_of_text }` — đổi text thì vi phạm thành mới và bị bắt,
+nên không thể dùng baseline để giấu thay đổi.
+
+Lệnh có sẵn từ Phase B nhưng **sản phẩm mới không dùng** (corpus sạch, gate ở `error` ngay).
+Baseline chỉ bật khi rollout sang sản phẩm cũ ở Phase E.
+
+---
+
+## 5. Artifact 2 — Claude Code plugin
+
+### 5.1 Cấu trúc
+
+```
+plugin/
+├── .claude-plugin/
+│   └── plugin.json              # CHỈ file này ở đây — gotcha số 1
+├── commands/
+│   ├── copy-learn.md
+│   ├── copy-generate.md
+│   ├── copy-audit.md
+│   └── copy-why.md
+├── agents/
+│   ├── copy-writer.md
+│   └── copy-curator.md
+├── skills/
+│   ├── copy-patterns/
+│   │   ├── SKILL.md
+│   │   └── references/          # error.md, empty-state.md, cta.md, dialog.md...
+│   ├── style-vi/SKILL.md
+│   ├── style-en/SKILL.md
+│   └── domain-<pack>/SKILL.md
+├── hooks/
+│   └── hooks.json
+└── README.md
+```
+
+**Gotchas đã xác nhận từ docs (không được quên):**
+
+1. Chỉ `plugin.json` nằm trong `.claude-plugin/`; mọi component directory ở plugin root.
+   Đặt nhầm → plugin load nhưng components biến mất, **không có error**.
+2. `CLAUDE.md` ở plugin root KHÔNG được load làm context — instructions muốn vào context
+   phải nằm trong skill.
+3. `commands/` là format legacy; skill cũng invoke được bằng `/skill-name`.
+4. Đường dẫn script trong plugin dùng `${CLAUDE_PLUGIN_ROOT}` để portable.
+5. Plugin agents không hỗ trợ `hooks`, `mcpServers`, `permissionMode` trong frontmatter
+   (security). Dùng `disallowedTools`.
+
+*Mỗi phase chạm plugin phải đối chiếu https://code.claude.com/docs/en/plugins-reference trước
+khi implement — spec plugin/hooks còn tiến hóa.*
+
+### 5.2 Agents
+
+**`agents/copy-curator.md`**
+
+```markdown
+---
+name: copy-curator
+description: Chấm copy candidates độc lập theo contract và evidence. Invoke sau khi
+  copy-writer có candidates đã pass static lint. Không bao giờ tự sửa copy.
+model: sonnet
+disallowedTools: Write, Edit
+---
+
+Bạn là curator độc lập cho UI copy. Nhiệm vụ duy nhất: đánh giá candidates
+theo copy-contract.json và trả findings có evidence.
+
+Quy trình:
+1. Chạy `wos context --run <id>` để load context packet (bắt buộc, action đầu tiên)
+2. Đọc contract + candidates + lint report + budget report từ run directory
+3. Với mỗi candidate, kiểm tra: structure contract đủ phần chưa · tone khớp
+   context chưa · bản VI có phải bản viết tự nhiên hay dịch word-by-word ·
+   claim nào không khớp product_truth trong brief
+4. Nộp findings bằng `wos run submit --curator`, mỗi finding có: candidate_id,
+   severity, evidence, đề xuất hướng sửa (KHÔNG viết lại text — đó là việc của writer)
+
+Bạn không có quyền Write/Edit. Nếu được yêu cầu sửa text, từ chối và trả finding.
+```
+
+**`agents/copy-writer.md`** — action đầu là `wos context`, chỉ generate theo contract, mỗi locale
+viết độc lập (không dịch từ locale khác), tối đa 3 candidates per locale, nộp qua `wos run submit`.
+
+**`wos context` phải có scope.** Đổ nguyên glossary + soul + tone matrix của 4 sản phẩm vào
+context agent mỗi lần gọi là không khả thi về token. Context packet lọc theo `component_type`
+và `surface` lấy từ contract; term không liên quan không vào packet.
+
+### 5.3 Hooks
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/lint-if-i18n.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`lint-if-i18n.sh`: đọc JSON từ stdin, nếu `tool_input.file_path` khớp glob i18n (từ
+`writing/bindings.jsonc` của repo hiện tại) thì chạy `wos lint <file>` và trả findings về
+context. **Exit 0 kể cả khi có finding** — đây là cảnh báo, không phải cổng. Cổng ở CI.
+
+### 5.4 Distribution
+
+Private marketplace: repo Git trên GitLab self-hosted chứa `.claude-plugin/marketplace.json`
+liệt kê plugin; team add bằng `/plugin marketplace add <git-url>`.
+
+---
+
+## 6. Artifact 3 — MCP server (Phase F, optional)
+
+Wrapper mỏng trên kernel + corpus index, cho surface ngoài Claude Code. Tools expose:
+`glossary_lookup`, `corpus_search`, `lint_text`, `context_packet`.
+**Không** đưa workflow/verdict logic vào MCP — nó chỉ là transport khác của kernel.
+
+---
+
+## 7. Data stores
+
+### 7.1 Project store (trong mỗi repo sản phẩm)
+
+```
+<product-repo>/writing/
+├── glossary.jsonc       # compiled từ: factory defaults → studio → domain pack → product
+├── soul.md              # voice charter: Never / Always / Voice — status: draft|ratified
+├── tone-matrix.jsonc    # context (error/success/onboarding/...) × register
+├── bindings.jsonc       # i18n paths, locales, component-type → key-pattern, budgets, key naming
+├── lint-baseline.json   # chỉ tồn tại ở repo brownfield (Phase E)
+├── memory.jsonl         # decision ledger cho /copy-why
+└── evidence/            # tickets, A/B results, research — có provenance
+```
+
+**`bindings.jsonc` mẫu:**
+
+```jsonc
+{
+  "locales": ["vi", "en"],
+  "i18n": [
+    { "path": "src/locales/{locale}/*.json", "format": "flat-json" }
+  ],
+  "component_map": {
+    "error-message": "errors.*",
+    "cta": "*.cta.*"
+  },
+  "budgets": { "button": 25, "toast": 90 },
+  "key_naming": {
+    "pattern": "<domain>.<component>.<slug>",
+    "slug_max_words": 4
+  },
+  "evidence_ref_patterns": ["^ticket-\\d+$", "^writing/evidence/.+\\.md$"]
+}
+```
+
+`key_naming` là mục v1 thiếu: Phase D cần sinh key i18n mới, phải có quy ước đặt tên +
+kiểm trùng, nếu không mỗi agent đặt một kiểu.
+
+Inheritance khi compile glossary: xung đột resolve theo thứ tự product > domain pack >
+studio > factory, và ghi lại nguồn của từng entry (cho `/copy-why`).
+
+### 7.2 Corpus index — nhà của cross-product drift
+
+v1 gọi cross-product consistency là giá trị lớn nhất nhưng không nói index hợp nhất sống ở đâu.
+Chốt: **index không sống trong repo sản phẩm.** Một repo riêng `writing-corpus` trên GitLab,
+có scheduled job kéo i18n files của cả 4 sản phẩm và build lại index hằng đêm. Kernel đọc index
+qua `--index <path>`; mặc định dùng index local của repo hiện tại nếu không truyền cờ.
+
+Hệ quả: index là stateful component phải maintain (ADR 3 đã chấp nhận trade-off này).
+Index không tự động refresh thì mọi kết luận drift là stale — job phải có alert khi fail.
+
+---
+
+## 8. Delivery pipeline (runtime flow của /copy-generate, Phase D)
+
+```
+raw request
+  → wos run start                    # kernel mở run directory, giữ vòng đời
+  → copy-brief.json  →  wos brief validate
+                                     # evidence_refs không resolve → BLOCKED_BY_EVIDENCE
+  → wos context --run <id>           # packet có scope: glossary + soul + patterns + memory
+  → copy-contract.json  →  wos contract validate
+  → @copy-writer  →  wos run submit --candidates    # mỗi locale viết độc lập
+  → wos lint --run <id>              # kernel ghi lint/<n>.json; fail → repair TẤT CẢ finding
+  → wos budget check --run <id>      # kernel tự tính truncation, ghi budget.json
+  → @copy-curator  →  wos run submit --curator
+  → wos delivery validate <id>       # kernel emit verdict CHỈ từ artefact nó sở hữu
+  → QUALIFIED → ghi i18n files → hook cảnh báo → MR → CI chặn
+  → learning receipt vào memory.jsonl
+```
+
+---
+
+## 9. Roadmap — làm việc theo phase với session code
+
+> Quy tắc chung mọi phase: TypeScript strict · mỗi lint rule có positive + negative fixture ·
+> không thêm runtime dependency vào kernel · JSON envelope + exit codes như 4.1 · rule heuristic
+> vào ở mức `warn`.
+
+### Phase A — Corpus intelligence (read-only, trên sản phẩm CŨ)
+
+Không schema, không verdict, không plugin. Chỉ đọc.
+
+- `wos index build` (SQLite qua `node:sqlite`, chưa cần embedding)
+- `wos index query` + `--similar` (chống tạo string trùng — giá trị lớn nhất với 100+ service)
+- `wos index report`: top term drift, thiếu locale, phân phối độ dài theo component,
+  danh sách calque ứng viên
+- String-store adapter: flat/nested JSON (YAML/ARB để phase sau)
+
+**DoD:** chạy trên ≥1 sản phẩm cũ thật → ra báo cáo mà PO/UX ratify được trong **một buổi**,
+không phải một tuần. Ngưỡng `expansion-ratio` và danh sách calque khởi tạo lấy từ báo cáo này.
+
+**Rủi ro chính:** nếu báo cáo quá dài để ratify trong một buổi thì Phase A chưa xong — cắt
+nhỏ output, không cắt nhỏ tiêu chuẩn.
+
+### Phase B — Glossary + lint core (gate trên sản phẩm MỚI)
+
+- `wos glossary compile` với inheritance chain + provenance per entry
+- Linters: chỉ những rule có fixture từ corpus Phase A. Mỗi rule khai `severity` trong config
+- `wos lint --baseline` (lệnh có sẵn nhưng sản phẩm mới không dùng)
+
+**DoD:** sản phẩm mới có job `wos lint` xanh ở mức `error`; thêm một string vi phạm → đỏ,
+finding đọc được. Sản phẩm cũ chưa bị gate.
+
+### Phase C — Plugin skeleton + `/copy-learn`
+
+- `plugin.json` · 2 agents (writer/curator với `disallowedTools`) · skill `copy-patterns` với
+  4 pattern đầu (error, empty-state, cta, confirmation-dialog) · skills `style-vi`, `style-en`
+- `wos context` với scope theo component_type/surface
+- Command `copy-learn.md` gói lại workflow Phase A thành thao tác agent
+- Hook PostToolUse ở chế độ cảnh báo
+- Private marketplace repo trên GitLab
+
+**DoD:** cài plugin từ marketplace vào một máy dev khác, sửa một i18n file có lỗi terminology
+→ hook báo finding trong context (không block).
+
+### Phase D — Contract + verdict + `/copy-generate`
+
+Bây giờ mới xây schema, vì đã có brief thật từ Phase C để thiết kế quanh.
+
+- 3 JSON Schema + `wos brief|contract validate`
+- Run directory (mục 4.5): `wos run start|submit|status`, `wos budget check`
+- `wos delivery validate <run-id>` — verdict chỉ từ artefact kernel sở hữu
+- Command `copy-generate.md` orchestrate flow mục 8, repair loop cap 3, sửa tất cả finding mỗi vòng
+- Quy ước sinh key i18n mới + kiểm trùng (dùng `index query --similar`)
+
+**DoD:** `wos delivery validate` reject được các fixture false-QUALIFIED: thiếu evidence ·
+thiếu locale · `repair_rounds > 3` · glossary drift · **agent cố ghi tay vào run directory**.
+Một request thật đi từ brief → QUALIFIED → MR. Một request thiếu evidence ra đúng
+`BLOCKED_BY_EVIDENCE`.
+
+### Phase E — Brownfield rollout (bật gate trên sản phẩm CŨ)
+
+- `wos baseline write` trên từng sản phẩm cũ
+- CI job với `--baseline`, chỉ fail trên vi phạm mới
+- Ratchet: định kỳ giảm baseline, không để nó phình
+
+**DoD:** một MR trên sản phẩm cũ chứa string vi phạm rule bị CI fail; MR không chạm string cũ
+vẫn xanh dù baseline còn hàng nghìn dòng.
+
+### Phase F — Cross-product + MCP
+
+- Repo `writing-corpus` + scheduled job build unified index
+- `term/cross-product-drift` chạy trên index hợp nhất 4 sản phẩm
+- Optional: embedding index local + MCP server (mục 6)
+
+**DoD:** báo cáo drift cross-product đầu tiên trên dữ liệu thật.
+
+---
+
+## 10. ADRs đã chốt
+
+| # | Quyết định | Trade-off chấp nhận |
+|---|---|---|
+| 1 | i18n files là source of truth, không build CMS/TMS | Non-tech writer thao tác qua agent/MR, không edit trực tiếp |
+| 2 | Kernel domain-agnostic, domain = data pack, enforce bằng test cấm literal ngôn ngữ tự nhiên trong `src/` | Mọi domain logic phải diễn đạt được thành data + lint rule |
+| 3 | Corpus index là first-class, sống ở repo riêng với job build hằng đêm | Thêm một stateful component cần maintain và cần alert khi job fail |
+| 4 | Writer/Curator tách ở agent + verdict tách ở kernel (2 lớp độc lập) | Pipeline dài hơn, tốn token hơn single-agent |
+| 5 | VI/EN là dimension gốc của contract | Không có shortcut "viết EN rồi dịch" |
+| 6 | Plugin là distribution unit chính; kernel npm riêng; MCP là wrapper phase cuối | Workflow layer gắn với Claude Code; bù bằng kernel + MCP trung lập |
+| 7 | Kernel sở hữu run directory; verdict chỉ đọc artefact kernel tự ghi | Pipeline có state trên đĩa, agent phải nộp qua CLI thay vì ghi file |
+| 8 | Cổng chặn duy nhất là CI; hook local chỉ cảnh báo | Lỗi lọt tới MR mới bị bắt, đổi lấy việc không ai tắt plugin |
+| 9 | Sản phẩm mới gate `error` không baseline; sản phẩm cũ gate qua baseline ratchet | Hai chế độ cấu hình cùng tồn tại, phải test cả hai |
+| 10 | Config JSONC, không YAML, để giữ zero runtime deps | JSONC kém quen thuộc hơn YAML với PO/UX; đổi được nhưng phải là ADR mới |
+
+---
+
+## 11. Rủi ro & open questions
+
+- **Deterministic gates chỉ là floor, không phải ceiling.** Linters bắt được tầng mechanics
+  (~40–60% failure classes); clarity/tone vẫn cần curator + human. Không overclaim trong docs nội bộ.
+- **Chi phí thật nằm ở ratification, không phải code.** Phase A phải ra output ratify được
+  theo buổi. Nếu không, mọi phase sau đứng trên glossary chưa chốt.
+- **`style/vi/no-word-by-word` là rule rủi ro nhất.** Bắt buộc `warn`, phải đo false positive
+  trên corpus thật trước khi cân nhắc `error`. Rule này sai một lần là mất niềm tin của team viết.
+- **Node 24 trên GitLab runner chưa xác nhận.** `node:sqlite` cần Node 24. Phải kiểm trước
+  khi bắt đầu Phase A; nếu runner cũ hơn, đổi index sang format tự quản lý hoặc nâng runner.
+- **Hooks/marketplace spec của Claude Code còn tiến hóa** — mỗi phase chạm plugin phải đối
+  chiếu https://code.claude.com/docs/en/plugins-reference trước khi implement.
+- **Open:** context evidence bằng screenshot thật (headless render) làm ở phase nào? Tạm để
+  sau Phase D, chỉ khi char-budget check tỏ ra không đủ.
+- **Open:** sản phẩm nào là pilot cho Phase A (cũ) và Phase B (mới)? Cần đường dẫn repo cụ thể.
+
+---
+
+## 12. Tham khảo
+
+- design-os (reference pattern): https://github.com/jangtrinh/design-os
+- Claude Code plugins reference: https://code.claude.com/docs/en/plugins-reference
+- Claude Code docs map: https://docs.claude.com/en/docs/claude-code/overview
+- Agent SDK plugins (programmatic loading): https://platform.claude.com/docs/en/agent-sdk/plugins
