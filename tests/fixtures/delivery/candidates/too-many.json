@@ -1,0 +1,6 @@
+[
+  { "locale": "en", "text": "Payment did not go through. Your card was not charged; try again." },
+  { "locale": "en", "text": "We could not process the payment. Your card was not charged, retry now." },
+  { "locale": "en", "text": "Something interrupted the payment. Your card was not charged, please retry." },
+  { "locale": "en", "text": "The payment attempt failed. Your card was not charged; go ahead and try again." }
+]

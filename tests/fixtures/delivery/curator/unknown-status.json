@@ -1,0 +1,9 @@
+[
+  {
+    "candidateId": "en-1",
+    "severity": "warn",
+    "evidence": "structure_contract requires reassurance before next_action, this candidate leads with next_action",
+    "suggestion": "reorder so the reassurance clause comes before the retry instruction",
+    "status": "pending"
+  }
+]

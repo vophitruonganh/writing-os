@@ -15,6 +15,7 @@ import { buildContextPacket } from './context/packet.ts';
 import { validateBrief } from './delivery/brief.ts';
 import { validateContract } from './delivery/contract.ts';
 import { runStart, runStatus } from './delivery/run.ts';
+import { submitCandidates, submitCurator } from './delivery/submit.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -77,6 +78,7 @@ export async function main(argv: string[]): Promise<number> {
             'contract validate',
             'run start',
             'run status',
+            'run submit',
           ],
         }),
       );
@@ -256,6 +258,32 @@ export async function main(argv: string[]): Promise<number> {
       // manifest into a failing exit code.
       const status = runStatus(runId, bindings.root);
       emit(makeEnvelope('run status', [], { status }));
+      return 0;
+    }
+    if (command === 'run submit') {
+      const bindingsPath = requireString(flags, 'bindings');
+      const runId = requireString(flags, 'run');
+      // Both flags are independently optional so a writer submitting
+      // candidates and a curator submitting findings never have to coordinate
+      // a single combined call -- but at least one has to be present, or this
+      // command has nothing to do.
+      if (flags.candidates === undefined && flags.curator === undefined) {
+        throw new InputError('run submit requires --candidates or --curator');
+      }
+      const written: Record<string, unknown> = {};
+      if (flags.candidates !== undefined) {
+        const briefPath = requireString(flags, 'brief');
+        const contractPath = requireString(flags, 'contract');
+        const candidatesPath = requireString(flags, 'candidates');
+        const result = submitCandidates({ runId, bindingsPath, briefPath, contractPath, candidatesPath });
+        written.candidates = result.written;
+      }
+      if (flags.curator !== undefined) {
+        const curatorPath = requireString(flags, 'curator');
+        const result = submitCurator({ runId, bindingsPath, curatorPath });
+        written.curator = result.written;
+      }
+      emit(makeEnvelope('run submit', [], { runId, written }));
       return 0;
     }
     throw new InputError(`unknown command: ${command}`);

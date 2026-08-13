@@ -176,6 +176,8 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos contract validate --bindings <f> --brief <f> --contract <f>` | Validate `copy-contract.json`: shape, `brief_id` khớp brief đã validate | D |
 | `wos run start --bindings <f> --brief <f>` | Mở run directory mới, id sinh từ hash brief — kernel sở hữu vòng đời delivery | D |
 | `wos run status --bindings <f> --run <id>` | Đọc `meta.json` của một run và kết quả `verifyManifest` — chỉ báo cáo, không gate | D |
+| `wos run submit --run <id> --candidates <f>` | Agent nộp candidates; kernel validate shape + locale nằm trong contract + tối đa 3/locale, rồi ghi qua `writeOwned` — agent không tự ghi vào run directory | D |
+| `wos run submit --run <id> --curator <f>` | Agent nộp curator findings; kernel validate shape + `status` hợp lệ, ghi qua `writeOwned` — kernel chỉ đếm `status`, không diễn giải nội dung | D |
 | `wos delivery validate <run-id>` | Emit verdict từ artefact trong run directory | D |
 
 Lưu ý `wos delivery validate` nhận **run id**, không nhận file JSON do agent nộp. Đây là hệ quả

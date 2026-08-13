@@ -1,0 +1,5 @@
+[
+  { "locale": "en", "text": "Payment did not go through. Your card was not charged; try again." },
+  { "locale": "en", "text": "We could not process the payment. Your card was not charged, retry now." },
+  { "locale": "vi", "text": "Thanh toán không thành công. Thẻ của bạn chưa bị trừ tiền, hãy thử lại." }
+]

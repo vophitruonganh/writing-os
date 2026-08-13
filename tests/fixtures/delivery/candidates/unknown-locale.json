@@ -1,0 +1,4 @@
+[
+  { "locale": "en", "text": "Payment did not go through. Your card was not charged; try again." },
+  { "locale": "fr", "text": "Le paiement a echoue. Votre carte n'a pas ete debitee." }
+]
