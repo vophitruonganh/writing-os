@@ -1,0 +1,13 @@
+{
+  // Fixture product used by the Phase A test suite.
+  "product": "fixture-product",
+  "locales": ["en", "vi"],
+  "i18n": [
+    { "path": "locales/{locale}/*.json", "format": "nested-json" }
+  ],
+  "componentMap": {
+    "error-message": "errors.*",
+    "cta": "*.cta.*"
+  },
+  "budgets": { "button": 25, "cta": 25, "toast": 90 }
+}

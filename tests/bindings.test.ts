@@ -1,0 +1,27 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadBindings } from '../src/config/bindings.ts';
+
+const FIXTURE = 'tests/fixtures/corpus/writing/bindings.jsonc';
+
+test('loads the fixture bindings', () => {
+  const b = loadBindings(FIXTURE);
+  assert.equal(b.product, 'fixture-product');
+  assert.deepEqual(b.locales, ['en', 'vi']);
+  assert.equal(b.i18n[0]!.format, 'nested-json');
+  assert.equal(b.budgets.button, 25);
+});
+
+test('rejects bindings with no locales', () => {
+  assert.throws(
+    () => loadBindings('tests/fixtures/bad-bindings-no-locales.jsonc'),
+    /locales/,
+  );
+});
+
+test('rejects an unknown i18n format', () => {
+  assert.throws(
+    () => loadBindings('tests/fixtures/bad-bindings-format.jsonc'),
+    /format/,
+  );
+});
