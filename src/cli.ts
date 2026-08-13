@@ -9,6 +9,7 @@ import { queryTerm, querySimilar } from './index/query.ts';
 import { buildReport, DEFAULT_MAX_CLUSTER_SIZE } from './index/report.ts';
 import { renderMarkdown } from './index/markdown.ts';
 import { compileGlossary } from './glossary/compile.ts';
+import { runLint } from './lint/run.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -59,7 +60,7 @@ export async function main(argv: string[]): Promise<number> {
     if (command === '' || flags.help === true) {
       emit(
         makeEnvelope('help', [], {
-          commands: ['index build', 'index query', 'index report', 'glossary compile'],
+          commands: ['index build', 'index query', 'index report', 'glossary compile', 'lint'],
         }),
       );
       return 0;
@@ -137,6 +138,17 @@ export async function main(argv: string[]): Promise<number> {
         }),
       );
       return 0;
+    }
+    if (command === 'lint') {
+      const bindingsPath = requireString(flags, 'bindings');
+      const baselinePath = typeof flags.baseline === 'string' ? flags.baseline : undefined;
+      const { envelope, errorCount } = runLint({ bindingsPath, baselinePath });
+      emit(envelope);
+      // The first kernel command that can gate a build: an `error`-severity
+      // finding exits 1, distinct from the `2` reserved for invalid input.
+      // `wos index *` above is purely informational and never does this --
+      // this is the line where `wos` stops being a reporting tool.
+      return errorCount > 0 ? 1 : 0;
     }
     throw new InputError(`unknown command: ${command}`);
   } catch (error) {

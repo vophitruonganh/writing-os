@@ -2,10 +2,19 @@ import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { InputError } from '../errors.ts';
 import { parseJsonc } from './jsonc.ts';
+import type { Severity } from '../lint/types.ts';
 
 export type I18nSource = { path: string; format: 'flat-json' | 'nested-json' };
 
 export type GlossarySection = { layers: string[] };
+
+// Per-rule severity overrides. Only the *shape* is validated here (an
+// object of rule id -> one of the three severities) -- checking that each
+// id actually names a known rule needs the active rule set (the real
+// registry, or a test-injected one), which this generic config loader does
+// not have. `runLint` (src/lint/run.ts) does that check once it knows which
+// rules it is about to run.
+export type LintSection = { severity: Record<string, Severity> };
 
 export type Bindings = {
   product: string;
@@ -14,6 +23,7 @@ export type Bindings = {
   componentMap: Record<string, string>;
   budgets: Record<string, number>;
   glossary: GlossarySection;
+  lint: LintSection;
   root: string;
 };
 
@@ -60,6 +70,7 @@ export function loadBindings(path: string): Bindings {
     componentMap: asStringRecord(parsed.componentMap, path, 'componentMap'),
     budgets: asNumberRecord(parsed.budgets, path, 'budgets'),
     glossary: asGlossarySection(parsed.glossary, path),
+    lint: asLintSection(parsed.lint, path),
     root: dirname(dirname(path)),
   };
 }
@@ -92,6 +103,26 @@ function asGlossarySection(value: unknown, path: string): GlossarySection {
     throw new InputError(`${path}: glossary.layers must be an array of non-empty strings`);
   }
   return { layers: [...(layers as string[])] };
+}
+
+const SEVERITIES = new Set<string>(['error', 'warn', 'off']);
+
+function asLintSection(value: unknown, path: string): LintSection {
+  if (value === undefined) return { severity: {} };
+  if (!isPlainObject(value)) {
+    throw new InputError(`${path}: lint must be an object`);
+  }
+  const severity = value.severity;
+  if (severity === undefined) return { severity: {} };
+  if (!isPlainObject(severity)) {
+    throw new InputError(`${path}: lint.severity must be an object`);
+  }
+  for (const [ruleId, level] of Object.entries(severity)) {
+    if (typeof level !== 'string' || !SEVERITIES.has(level)) {
+      throw new InputError(`${path}: lint.severity.${ruleId} must be one of error, warn, off`);
+    }
+  }
+  return { severity: severity as Record<string, Severity> };
 }
 
 function asNumberRecord(value: unknown, path: string, field: string): Record<string, number> {

@@ -14,6 +14,7 @@ function makeBindings(root: string, layers: string[]): Bindings {
     componentMap: {},
     budgets: {},
     glossary: { layers },
+    lint: { severity: {} },
     root,
   };
 }

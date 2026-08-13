@@ -11,6 +11,7 @@ test('loads the fixture bindings', () => {
   assert.equal(b.i18n[0]!.format, 'nested-json');
   assert.equal(b.budgets.button, 25);
   assert.deepEqual(b.glossary.layers, []);
+  assert.deepEqual(b.lint.severity, {});
 });
 
 test('loads a glossary.layers array in order', () => {
@@ -53,5 +54,12 @@ test('rejects a componentMap that is not an object', () => {
   assert.throws(
     () => loadBindings('tests/fixtures/bad-bindings-componentmap-array.jsonc'),
     /componentMap must be an object/,
+  );
+});
+
+test('rejects a lint.severity value outside error, warn, off', () => {
+  assert.throws(
+    () => loadBindings('tests/fixtures/bad-bindings-lint-severity.jsonc'),
+    /lint\.severity\.some\/rule must be one of error, warn, off/,
   );
 });
