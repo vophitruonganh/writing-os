@@ -33,7 +33,7 @@ export function expandPattern(root: string, pattern: string): string[] {
     }
     current = next;
   }
-  return current;
+  return current.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 export function substituteLocale(pattern: string, locale: string): string {

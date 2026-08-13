@@ -13,11 +13,16 @@ export type StringRecord = {
   text: string;
 };
 
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 export function readCorpus(bindings: Bindings): StringRecord[] {
   const records: StringRecord[] = [];
   for (const source of bindings.i18n) {
     if (source.path.includes('**')) {
       throw new InputError(`i18n path pattern does not support **: ${source.path}`);
+    }
+    if (!source.path.includes('{locale}') && bindings.locales.length > 1) {
+      throw new InputError(`i18n path pattern must contain {locale} when locales.length > 1: ${source.path}`);
     }
     for (const locale of bindings.locales) {
       const pattern = substituteLocale(source.path, locale);
@@ -38,9 +43,9 @@ export function readCorpus(bindings: Bindings): StringRecord[] {
   }
   records.sort(
     (a, b) =>
-      a.locale.localeCompare(b.locale) ||
-      a.file.localeCompare(b.file) ||
-      a.key.localeCompare(b.key),
+      byCodeUnit(a.locale, b.locale) ||
+      byCodeUnit(a.file, b.file) ||
+      byCodeUnit(a.key, b.key),
   );
   return records;
 }

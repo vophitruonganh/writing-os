@@ -25,3 +25,17 @@ test('rejects an unknown i18n format', () => {
     /format/,
   );
 });
+
+test('rejects a budget value that is not a number', () => {
+  assert.throws(
+    () => loadBindings('tests/fixtures/bad-bindings-budget-string.jsonc'),
+    /budgets\.button must be a number/,
+  );
+});
+
+test('rejects a componentMap that is not an object', () => {
+  assert.throws(
+    () => loadBindings('tests/fixtures/bad-bindings-componentmap-array.jsonc'),
+    /componentMap must be an object/,
+  );
+});

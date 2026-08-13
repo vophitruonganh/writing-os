@@ -1,0 +1,7 @@
+{
+  "product": "fixture-product",
+  "locales": ["en", "vi"],
+  "i18n": [
+    { "path": "locales/en/*.json", "format": "nested-json" }
+  ]
+}

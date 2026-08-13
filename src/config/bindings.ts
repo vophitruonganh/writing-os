@@ -54,8 +54,38 @@ export function loadBindings(path: string): Bindings {
     product,
     locales: [...(locales as string[])].sort(),
     i18n,
-    componentMap: (parsed.componentMap ?? {}) as Record<string, string>,
-    budgets: (parsed.budgets ?? {}) as Record<string, number>,
+    componentMap: asStringRecord(parsed.componentMap, path, 'componentMap'),
+    budgets: asNumberRecord(parsed.budgets, path, 'budgets'),
     root: dirname(dirname(path)),
   };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function asStringRecord(value: unknown, path: string, field: string): Record<string, string> {
+  if (value === undefined) return {};
+  if (!isPlainObject(value)) {
+    throw new InputError(`${path}: ${field} must be an object`);
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry !== 'string') {
+      throw new InputError(`${path}: ${field}.${key} must be a string`);
+    }
+  }
+  return value as Record<string, string>;
+}
+
+function asNumberRecord(value: unknown, path: string, field: string): Record<string, number> {
+  if (value === undefined) return {};
+  if (!isPlainObject(value)) {
+    throw new InputError(`${path}: ${field} must be an object`);
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry !== 'number' || !Number.isFinite(entry)) {
+      throw new InputError(`${path}: ${field}.${key} must be a number`);
+    }
+  }
+  return value as Record<string, number>;
 }
