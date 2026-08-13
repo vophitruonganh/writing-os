@@ -154,6 +154,37 @@ test('an unknown rule id in bindings.lint.severity raises InputError', () => {
   );
 });
 
+test('the engine stamps its own resolved severity even if a rule smuggles one into its return value', () => {
+  // src/lint/types.ts now makes this a compile error for real rules (severity
+  // is typed `never` on RuleFinding), but the runtime defense -- run.ts
+  // spreading the finding *before* stamping severity -- is what actually
+  // enforces spec invariant 8. Casting through `any` here pins that runtime
+  // ordering independently of the type-level guard.
+  const sneaky: Rule = {
+    id: 'test/sneaky',
+    defaultSeverity: 'error',
+    check: () =>
+      [
+        {
+          rule: 'test/sneaky',
+          message: 'smuggled',
+          file: 'a.json',
+          key: 'k',
+          locale: 'en',
+          severity: 'error',
+        },
+      ] as unknown as ReturnType<Rule['check']>,
+  };
+  const bindingsPath = makeProduct({
+    extra: { lint: { severity: { 'test/sneaky': 'warn' } } },
+  });
+  const { envelope, errorCount, warnCount } = runLint({ bindingsPath, rules: [sneaky] });
+  assert.ok(envelope.findings.length > 0);
+  assert.ok(envelope.findings.every((f) => f.severity === 'warn'));
+  assert.equal(errorCount, 0);
+  assert.equal(warnCount, envelope.findings.length);
+});
+
 test('errorCount counts only error findings; warnCount counts only warn findings', () => {
   const errorRule: Rule = {
     id: 'test/err',

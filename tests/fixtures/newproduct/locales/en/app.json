@@ -1,0 +1,12 @@
+{
+  "auth": {
+    "signOut": "Sign out",
+    "signOutConfirm": "Sign out of your account?"
+  },
+  "cart": {
+    "cta": { "checkout": "Checkout" }
+  },
+  "onboarding": {
+    "welcome": "Welcome aboard"
+  }
+}

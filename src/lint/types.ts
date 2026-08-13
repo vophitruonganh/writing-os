@@ -42,6 +42,15 @@ export type RuleContext = {
   content: ContentPack;
 };
 
+// `Omit<Finding, 'severity'>` alone does not block a rule from setting
+// `severity` anyway -- TS has no excess-property check against a variable or
+// a `Finding[]`-typed return, only against a fresh object literal assigned
+// straight to the parameter. Re-adding `severity` typed `never` closes that:
+// any object literal that sets it fails to compile, on a variable or a
+// literal alike, because the property now exists on the target type instead
+// of being absent from it.
+export type RuleFinding = Omit<Finding, 'severity'> & { severity?: never };
+
 // A rule declares its id and a default severity, and returns findings
 // *without* severity -- the engine stamps that from config after the rule
 // returns. This is the mechanical guarantee behind spec invariant 8: a rule
@@ -50,7 +59,7 @@ export type RuleContext = {
 export type Rule = {
   id: string;
   defaultSeverity: Severity;
-  check: (ctx: RuleContext) => Omit<Finding, 'severity'>[];
+  check: (ctx: RuleContext) => RuleFinding[];
 };
 
 // Config wins over the rule's own opinion; the rule's opinion is only the

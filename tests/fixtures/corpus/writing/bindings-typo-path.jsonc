@@ -1,0 +1,11 @@
+{
+  // A typo'd i18n path ("loclaes" instead of "locales") -- must raise
+  // InputError, not silently read as an empty corpus.
+  "product": "fixture-product",
+  "locales": ["en", "vi"],
+  "i18n": [
+    { "path": "loclaes/{locale}/*.json", "format": "nested-json" }
+  ],
+  "componentMap": {},
+  "budgets": { "button": 25, "cta": 25, "toast": 90 }
+}

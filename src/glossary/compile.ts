@@ -40,7 +40,13 @@ function readLayer(root: string, layer: string): GlossaryLayerTerm[] {
     throw new InputError(`${layer}: glossary layer must be an array of terms`);
   }
   const seenInLayer = new Set<string>();
-  for (const entry of parsed) {
+  parsed.forEach((entry, i) => {
+    // A structurally wrong entry (null, an array, a string) must name the
+    // file and index instead of escaping as a raw TypeError the moment
+    // something below reads `.id` off it.
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new InputError(`${layer}: glossary layer entry ${i} must be an object`);
+    }
     const term = entry as GlossaryLayerTerm;
     if (typeof term.id !== 'string' || term.id.length === 0) {
       throw new InputError(`${layer}: glossary term id must be a non-empty string`);
@@ -49,8 +55,48 @@ function readLayer(root: string, layer: string): GlossaryLayerTerm[] {
       throw new InputError(`${layer}: duplicate glossary term id within one layer: ${term.id}`);
     }
     seenInLayer.add(term.id);
-  }
+    validateLocaleMap(layer, term.id, 'canonical', term.canonical);
+    validateLocaleListMap(layer, term.id, 'forbidden', term.forbidden);
+    if (term.note !== undefined && typeof term.note !== 'string') {
+      throw new InputError(`${layer}: ${term.id}.note must be a string`);
+    }
+  });
   return parsed as GlossaryLayerTerm[];
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// `canonical` is authored as a locale -> string map. Anything else (a bare
+// string, an array) compiles into per-character garbage today because the
+// merge step spreads it as if it were already validated -- see mergeTerm.
+function validateLocaleMap(layer: string, termId: string, field: string, value: unknown): void {
+  if (value === undefined) return;
+  if (!isPlainObject(value)) {
+    throw new InputError(`${layer}: ${termId}.${field} must be an object of locale -> string`);
+  }
+  for (const [locale, text] of Object.entries(value)) {
+    if (typeof text !== 'string' || text.length === 0) {
+      throw new InputError(`${layer}: ${termId}.${field}.${locale} must be a non-empty string`);
+    }
+  }
+}
+
+// `forbidden` is authored as a locale -> string[] map. A bare string here
+// spreads character-by-character into the compiled table (mergeTerm does
+// `[...incoming.forbidden![locale]!]`), which then flags every string
+// containing one of those characters.
+function validateLocaleListMap(layer: string, termId: string, field: string, value: unknown): void {
+  if (value === undefined) return;
+  if (!isPlainObject(value)) {
+    throw new InputError(`${layer}: ${termId}.${field} must be an object of locale -> string[]`);
+  }
+  for (const [locale, list] of Object.entries(value)) {
+    if (!Array.isArray(list) || list.some((item) => typeof item !== 'string' || item.length === 0)) {
+      throw new InputError(`${layer}: ${termId}.${field}.${locale} must be an array of non-empty strings`);
+    }
+  }
 }
 
 // Field-by-field merge, written out because the provenance bookkeeping is

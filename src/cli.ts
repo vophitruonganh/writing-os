@@ -141,8 +141,14 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (command === 'lint') {
       const bindingsPath = requireString(flags, 'bindings');
-      const baselinePath = typeof flags.baseline === 'string' ? flags.baseline : undefined;
-      const { envelope, errorCount } = runLint({ bindingsPath, baselinePath });
+      // src/lint/baseline.ts (Task 7) does not exist yet: nothing suppresses
+      // findings against this path today, so accepting it and reporting it
+      // in meta.baseline would tell a reader a ratchet is in force when it
+      // is not. Refuse instead of threading a path that is never read.
+      if (flags.baseline !== undefined) {
+        throw new InputError('--baseline is not implemented yet');
+      }
+      const { envelope, errorCount } = runLint({ bindingsPath });
       emit(envelope);
       // The first kernel command that can gate a build: an `error`-severity
       // finding exits 1, distinct from the `2` reserved for invalid input.

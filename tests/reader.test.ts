@@ -63,3 +63,15 @@ test('rejects a corpus file that cannot be parsed as JSON', () => {
     /cannot parse/,
   );
 });
+
+test('rejects an i18n path that matches no files instead of reading as an empty corpus', () => {
+  assert.throws(
+    () => readCorpus(loadBindings('tests/fixtures/corpus/writing/bindings-typo-path.jsonc')),
+    /i18n source matched no files: loclaes\/\{locale\}\/\*\.json/,
+  );
+});
+
+test('the new-product fixture has a non-empty, real corpus', () => {
+  const records = readCorpus(loadBindings('tests/fixtures/newproduct/writing/bindings.jsonc'));
+  assert.ok(records.length > 0, 'the DoD fixture must not pass vacuously on zero strings');
+});

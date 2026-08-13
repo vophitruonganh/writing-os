@@ -103,3 +103,24 @@ test('two terms with the same id within one layer raise InputError', () => {
     /dup-term/,
   );
 });
+
+test('a forbidden value that is a string instead of an array raises InputError', () => {
+  assert.throws(
+    () => compileGlossary(makeBindings('tests/fixtures/glossary', ['forbidden-not-array.jsonc'])),
+    /sign-out\.forbidden\.en must be an array of non-empty strings/,
+  );
+});
+
+test('a canonical value that is a string instead of a locale map raises InputError', () => {
+  assert.throws(
+    () => compileGlossary(makeBindings('tests/fixtures/glossary', ['canonical-not-object.jsonc'])),
+    /sign-out\.canonical must be an object of locale -> string/,
+  );
+});
+
+test('a null entry in a glossary layer array raises InputError naming the file and index', () => {
+  assert.throws(
+    () => compileGlossary(makeBindings('tests/fixtures/glossary', ['null-entry.jsonc'])),
+    /null-entry\.jsonc: glossary layer entry 0 must be an object/,
+  );
+});

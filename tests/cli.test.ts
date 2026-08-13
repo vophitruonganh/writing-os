@@ -60,6 +60,22 @@ test('main returns 0 and emits a help envelope for --help', async () => {
   assert.equal(envelope.command, 'help');
 });
 
+test('main returns 2 for `lint --baseline`, which is not implemented yet', async () => {
+  const { exitCode, stdout } = await captureStdout(() =>
+    main([
+      'lint',
+      '--bindings',
+      'tests/fixtures/newproduct/writing/bindings.jsonc',
+      '--baseline',
+      '/does/not/exist/baseline.json',
+    ]),
+  );
+  assert.equal(exitCode, 2);
+  const envelope = JSON.parse(stdout) as { verdict: string; meta: { message: string } };
+  assert.equal(envelope.verdict, 'ERROR');
+  assert.match(envelope.meta.message, /--baseline is not implemented yet/);
+});
+
 test('main returns 2 and emits an error envelope for an unknown command', async () => {
   const { exitCode, stdout } = await captureStdout(() => main(['bogus']));
   assert.equal(exitCode, 2);

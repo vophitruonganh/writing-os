@@ -1,0 +1,12 @@
+{
+  "auth": {
+    "signOut": "Đăng xuất",
+    "signOutConfirm": "Đăng xuất khỏi tài khoản?"
+  },
+  "cart": {
+    "cta": { "checkout": "Thanh toán" }
+  },
+  "onboarding": {
+    "welcome": "Chào mừng"
+  }
+}
