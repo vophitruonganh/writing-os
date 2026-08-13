@@ -1,0 +1,4 @@
+{
+  "bannedSubstrings": ["click here", "oops", "please wait"],
+  "allowedNonAscii": []
+}
