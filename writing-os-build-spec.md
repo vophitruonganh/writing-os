@@ -180,7 +180,7 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos run submit --run <id> --curator <f>` | Agent nộp curator findings; kernel validate shape + `status` hợp lệ, ghi qua `writeOwned` — kernel chỉ đếm `status`, không diễn giải nội dung | D |
 | `wos lint --run <id> --brief <f>` | Chạy linter engine trên candidates đã nộp của một run (loại `i18n/missing-locale` — key theo-locale của candidate không mang nghĩa "cùng nội dung khác locale" mà rule đó giả định); ghi `lint/<n>.json` qua `writeOwned`, `n` đếm từ số file đã có trong `lint/` | D |
 | `wos budget check --run <id> --brief <f> --contract <f>` | Tính truncation cho candidates đã nộp so với budget hiệu lực (nhỏ hơn giữa `contract.length_budget.chars_max` và `bindings.budgets[component_type]`), đếm code point trên text đã NFC; ghi `budget.json` qua `writeOwned`; từ chối ghi nếu run chưa có candidate nào | D |
-| `wos delivery validate <run-id>` | Emit verdict từ artefact trong run directory | D |
+| `wos delivery validate --run <id> --bindings <f> --brief <f> --contract <f>` | Emit verdict từ artefact trong run directory | D |
 
 Lưu ý `wos delivery validate` nhận **run id**, không nhận file JSON do agent nộp. Đây là hệ quả
 trực tiếp của nguyên tắc 1.
@@ -303,7 +303,10 @@ là thừa nhận khoảng hở này.
 ├── lint/001.json
 ├── budget.json            # kernel tự tính truncation từ char budget + width table
 ├── candidates/            # agent ghi qua `wos run submit`, kernel hash lại
-└── curator.json           # findings từ curator, nộp qua `wos run submit`
+├── curator.json           # findings từ curator, nộp qua `wos run submit`
+└── qualification-record.json  # kernel ghi lúc `wos delivery validate` — verdict
+                                 # + từng condition; OUTPUT, không phải input, không
+                                 # command nào đọc lại file này để quyết định gì
 ```
 
 **Verdict rules (hard-coded trong kernel), tất cả suy ra từ artefact kernel sở hữu:**
@@ -314,7 +317,7 @@ là thừa nhận khoảng hở này.
 | `repair_rounds ≤ 3` | đếm số file trong `lint/` — **kernel đếm** |
 | Mọi locale trong contract có candidate | quét `candidates/` — **kernel quét** |
 | Truncation đã kiểm | `budget.json` — **kernel tính** từ `bindings.jsonc` |
-| Glossary chưa drift | hash tính lại lúc validate — **kernel tính** |
+| Glossary chưa drift | hash tính lại lúc validate, so với `meta.json.glossaryHash` — **kernel tính cả hai vế**, không đọc `contract.glossary_version` (field agent tự khai) |
 | 0 unresolved curator finding | `curator.json` — **curator nộp**, kernel chỉ đếm `status` |
 | Evidence tồn tại | resolve `evidence_refs` của brief — **kernel resolve** |
 

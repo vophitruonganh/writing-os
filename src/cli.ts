@@ -17,6 +17,7 @@ import { validateContract } from './delivery/contract.ts';
 import { runStart, runStatus } from './delivery/run.ts';
 import { submitCandidates, submitCurator } from './delivery/submit.ts';
 import { checkBudget } from './delivery/budget.ts';
+import { validateDelivery } from './delivery/verdict.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -81,6 +82,7 @@ export async function main(argv: string[]): Promise<number> {
             'run status',
             'run submit',
             'budget check',
+            'delivery validate',
           ],
         }),
       );
@@ -312,6 +314,18 @@ export async function main(argv: string[]): Promise<number> {
       // `delivery validate`'s "truncation checked" condition (spec §4.5)
       // depends on this command having surfaced.
       return findings.length > 0 ? 1 : 0;
+    }
+    if (command === 'delivery validate') {
+      const bindingsPath = requireString(flags, 'bindings');
+      const runId = requireString(flags, 'run');
+      const briefPath = requireString(flags, 'brief');
+      const contractPath = requireString(flags, 'contract');
+      const { record, findings } = validateDelivery({ runId, bindingsPath, briefPath, contractPath });
+      emit(makeEnvelope('delivery validate', findings, { runId, record }));
+      // The only command allowed to emit this exit-code/verdict pairing:
+      // QUALIFIED is 0, both reject verdicts are 1 -- never 2, since a
+      // rejected run is a valid outcome of valid input, not invalid input.
+      return record.verdict === 'QUALIFIED' ? 0 : 1;
     }
     throw new InputError(`unknown command: ${command}`);
   } catch (error) {
