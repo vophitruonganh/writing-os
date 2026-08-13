@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { InputError } from './errors.ts';
 import { emit, makeEnvelope } from './envelope.ts';
+import { buildIndex } from './index/build.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -54,7 +55,15 @@ export async function main(argv: string[]): Promise<number> {
       emit(makeEnvelope('help', [], { commands: ['index build', 'index query', 'index report'] }));
       return 0;
     }
-    if (command === 'index build' || command === 'index query' || command === 'index report') {
+    if (command === 'index build') {
+      const envelope = buildIndex({
+        bindingsPath: requireString(flags, 'bindings'),
+        dbPath: requireString(flags, 'out'),
+      });
+      emit(envelope);
+      return 0;
+    }
+    if (command === 'index query' || command === 'index report') {
       throw new InputError(`command not implemented: ${command}`);
     }
     throw new InputError(`unknown command: ${command}`);

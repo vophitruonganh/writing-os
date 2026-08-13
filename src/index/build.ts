@@ -1,0 +1,57 @@
+import { loadBindings } from '../config/bindings.ts';
+import { readCorpus } from '../corpus/reader.ts';
+import { tokenize } from '../corpus/tokenize.ts';
+import { makeEnvelope, type Envelope } from '../envelope.ts';
+import { createSchema, openDb, resolveComponentType } from './schema.ts';
+
+export type BuildOptions = { bindingsPath: string; dbPath: string };
+
+export function buildIndex(options: BuildOptions): Envelope {
+  const bindings = loadBindings(options.bindingsPath);
+  const records = readCorpus(bindings);
+
+  const db = openDb(options.dbPath);
+  try {
+    createSchema(db);
+    const insertString = db.prepare(
+      'INSERT INTO strings (id, product, locale, file, key, text, char_len, component_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    const insertToken = db.prepare('INSERT INTO tokens (string_id, token) VALUES (?, ?)');
+    const insertMeta = db.prepare('INSERT INTO meta (k, v) VALUES (?, ?)');
+
+    db.exec('BEGIN');
+    let tokenCount = 0;
+    records.forEach((record, i) => {
+      const id = i + 1;
+      const componentType = resolveComponentType(bindings.componentMap, record.key);
+      insertString.run(
+        id,
+        record.product,
+        record.locale,
+        record.file,
+        record.key,
+        record.text,
+        record.text.length,
+        componentType,
+      );
+      for (const token of new Set(tokenize(record.text))) {
+        insertToken.run(id, token);
+        tokenCount++;
+      }
+    });
+    insertMeta.run('product', bindings.product);
+    insertMeta.run('locales', bindings.locales.join(','));
+    insertMeta.run('schema_version', '1');
+    db.exec('COMMIT');
+
+    return makeEnvelope('index build', [], {
+      product: bindings.product,
+      locales: bindings.locales,
+      strings: records.length,
+      tokens: tokenCount,
+      db: options.dbPath,
+    });
+  } finally {
+    db.close();
+  }
+}
