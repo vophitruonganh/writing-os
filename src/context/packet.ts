@@ -77,9 +77,14 @@ function doBuild(
 }
 
 function isKnownComponentType(bindings: Bindings, componentType: string): boolean {
+  // `doBuild` reads `bindings.budgets[componentType]` right after this check
+  // runs, treating budgets as an authority for component types -- a type the
+  // product configured a budget for (but has not yet mapped or tagged) must
+  // not be rejected as a typo.
   return (
     Object.hasOwn(bindings.componentMap, componentType) ||
-    Object.hasOwn(bindings.glossary.componentTags, componentType)
+    Object.hasOwn(bindings.glossary.componentTags, componentType) ||
+    Object.hasOwn(bindings.budgets, componentType)
   );
 }
 
@@ -132,15 +137,42 @@ function containsTokenSequence(haystack: string[], needle: string[]): boolean {
   return false;
 }
 
-// `scopedTargets` already carries readCorpus's (locale, file, key) sort
-// (buildTargets does not reorder it), so slicing here is deterministic
-// without a second sort -- the same ordering every other Phase A/B report
-// already relies on.
+// `scopedTargets` carries readCorpus's (locale, file, key) sort, with locale
+// as the primary key -- so a plain prefix slice draws entirely from the
+// first locale whenever that locale alone has at least `maxExamples`
+// strings, handing the writer agent zero examples in every other locale.
+// ADR 5 / the agent instructions require each locale to be written
+// natively, not translated from another locale's example, so the cap is
+// allocated evenly across locales instead: up to `ceil(maxExamples /
+// locale count)` from each locale's own (file, key) order, then re-sorted
+// back to (locale, file, key) and trimmed to the cap so the result stays
+// deterministic and every locale that has scoped strings is represented.
 function buildExamples(
   scopedTargets: LintTarget[],
   maxExamples: number,
 ): { locale: string; key: string; text: string }[] {
-  return scopedTargets
+  if (scopedTargets.length === 0 || maxExamples === 0) return [];
+
+  const byLocale = new Map<string, LintTarget[]>();
+  for (const target of scopedTargets) {
+    const forLocale = byLocale.get(target.locale);
+    if (forLocale) forLocale.push(target);
+    else byLocale.set(target.locale, [target]);
+  }
+
+  const perLocale = Math.ceil(maxExamples / byLocale.size);
+  const picked: LintTarget[] = [];
+  for (const forLocale of byLocale.values()) {
+    picked.push(...forLocale.slice(0, perLocale));
+  }
+  picked.sort(
+    (a, b) =>
+      byCodeUnit(a.locale, b.locale) || byCodeUnit(a.file, b.file) || byCodeUnit(a.key, b.key),
+  );
+
+  return picked
     .slice(0, maxExamples)
     .map((target) => ({ locale: target.locale, key: target.key, text: target.text }));
 }
+
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

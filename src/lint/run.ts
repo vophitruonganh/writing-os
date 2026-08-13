@@ -3,6 +3,7 @@ import type { Bindings } from '../config/bindings.ts';
 import { loadBindings } from '../config/bindings.ts';
 import { compileGlossary } from '../glossary/compile.ts';
 import { readCorpus } from '../corpus/reader.ts';
+import { expandPattern, substituteLocale } from '../corpus/glob.ts';
 import { resolveComponentType } from '../index/schema.ts';
 import type { Envelope, Finding } from '../envelope.ts';
 import { makeEnvelope } from '../envelope.ts';
@@ -52,6 +53,24 @@ function rejectUnknownRuleIds(bindings: Bindings, rules: Rule[]): void {
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+// A `--file` that resolves to nothing in the corpus (typo'd, wrongly
+// rooted, or pointing outside the product's i18n globs entirely) must not
+// silently filter every finding away and report a clean run -- that is the
+// same silent-success class the unknown-`--component-type` guard exists to
+// prevent, on the sibling flag. Matched against the actual i18n source
+// globs (not just "does any target carry this file") so a real i18n file
+// that happens to have zero strings today is still accepted.
+function isI18nFile(bindings: Bindings, wanted: string): boolean {
+  return bindings.i18n.some((source) =>
+    bindings.locales.some((locale) => {
+      const pattern = substituteLocale(source.path, locale);
+      return expandPattern(bindings.root, pattern).some(
+        (absolute) => relative(bindings.root, absolute) === wanted,
+      );
+    }),
+  );
+}
+
 // `--file` filters the finished finding set, not the corpus that produced
 // it (see the plan's "Design decisions locked here": cross-record rules like
 // i18n/missing-locale need every locale's file to be correct, so filtering
@@ -64,10 +83,13 @@ const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0
 function filterByFile(
   findings: Finding[],
   targets: LintTarget[],
-  root: string,
+  bindings: Bindings,
   filePath: string,
 ): Finding[] {
-  const wanted = relative(root, resolve(filePath));
+  const wanted = relative(bindings.root, resolve(filePath));
+  if (!isI18nFile(bindings, wanted)) {
+    throw new InputError(`--file is not an i18n source file: ${filePath}`);
+  }
   const keysInFile = new Set(
     targets.filter((target) => target.file === wanted).map((target) => target.key),
   );
@@ -136,7 +158,7 @@ export function runLint(options: {
   const scoped =
     options.filePath === undefined
       ? survivors
-      : filterByFile(survivors, targets, bindings.root, options.filePath);
+      : filterByFile(survivors, targets, bindings, options.filePath);
 
   let errorCount = 0;
   let warnCount = 0;

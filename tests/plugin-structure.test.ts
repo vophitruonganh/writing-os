@@ -178,6 +178,38 @@ test('marketplace.json parses and lists the plugin by its plugin.json name', () 
   assert.ok(names.includes(plugin.name), `expected marketplace.json plugins[] to list "${String(plugin.name)}"`);
 });
 
+// A wrong source type, or a `git-subdir` entry missing its required `url`
+// or `path`, currently commits green and only fails at install time on
+// someone else's machine -- the same silently-broken-load class this test
+// file exists to gate. See
+// https://code.claude.com/docs/en/plugin-marketplaces for the source shapes.
+test('marketplace.json plugin entries declare a valid source shape', () => {
+  const marketplacePath = join(MARKETPLACE_ROOT, '.claude-plugin', 'marketplace.json');
+  const marketplace = JSON.parse(readFileSync(marketplacePath, 'utf8')) as MarketplaceManifest;
+  const validSourceTypes = new Set(['github', 'url', 'git-subdir', 'npm', 'archive']);
+  for (const entry of marketplace.plugins ?? []) {
+    const label = `plugin "${String(entry.name)}"`;
+    const source = entry.source;
+    if (typeof source === 'string') {
+      assert.ok(
+        source.startsWith('./') && !source.includes('..'),
+        `${label} string source must be a local relative path (./...) without ..: ${source}`,
+      );
+      continue;
+    }
+    assert.ok(source !== null && typeof source === 'object', `${label} source must be a string or an object`);
+    const sourceObj = source as Record<string, unknown>;
+    assert.ok(
+      validSourceTypes.has(sourceObj.source as string),
+      `${label} source.source must be one of ${[...validSourceTypes].join(', ')}, got ${String(sourceObj.source)}`,
+    );
+    if (sourceObj.source === 'git-subdir') {
+      assert.equal(typeof sourceObj.url, 'string', `${label} git-subdir source requires a string url`);
+      assert.equal(typeof sourceObj.path, 'string', `${label} git-subdir source requires a string path`);
+    }
+  }
+});
+
 test('marketplace/.claude-plugin/ contains only marketplace.json', () => {
   const dir = join(MARKETPLACE_ROOT, '.claude-plugin');
   assert.deepEqual(listEntries(dir), ['marketplace.json']);

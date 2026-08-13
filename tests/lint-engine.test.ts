@@ -273,6 +273,14 @@ test('lint --file: i18n/missing-locale for a key missing from VI still reports w
   );
 });
 
+test('lint --file outside the i18n source globs raises InputError rather than reporting a clean run', () => {
+  const bindingsPath = 'tests/fixtures/dirty/writing/bindings.jsonc';
+  assert.throws(
+    () => runLint({ bindingsPath, filePath: '/nonexistent/typo.json' }),
+    /--file is not an i18n source file/,
+  );
+});
+
 test('errorCount counts only error findings; warnCount counts only warn findings', () => {
   const errorRule: Rule = {
     id: 'test/err',

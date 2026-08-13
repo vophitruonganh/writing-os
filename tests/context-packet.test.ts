@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { buildContextPacket } from '../src/context/packet.ts';
+import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildContextPacket, DEFAULT_MAX_EXAMPLES } from '../src/context/packet.ts';
 import { loadBindings } from '../src/config/bindings.ts';
 import { compileGlossary } from '../src/glossary/compile.ts';
 import { InputError } from '../src/errors.ts';
@@ -93,14 +95,19 @@ test('budget is null when the component type has no configured budget', () => {
 });
 
 // Required test 7: examples are capped, real, and deterministically ordered.
-test('examples are capped by maxExamples and drawn from the corpus in deterministic order', () => {
+// The cap is allocated across locales (one from each of "en"/"vi" here,
+// since ceil(2 / 2 locales) == 1 per locale) rather than taken as a prefix
+// of the corpus's (locale, file, key) sort -- a plain prefix would draw
+// both examples from "en" alone and hand the writer agent nothing to work
+// from in "vi".
+test('examples are capped by maxExamples, drawn from the corpus, and deterministically ordered', () => {
   const packet = buildContextPacket({ bindingsPath: BARE, componentType: 'error-message', maxExamples: 2 });
   assert.equal(packet.examples.length, 2);
   assert.deepEqual(
     packet.examples.map((e) => [e.locale, e.key]),
     [
       ['en', 'errors.timeout'],
-      ['en', 'errors.timeoutRetry'],
+      ['vi', 'errors.timeout'],
     ],
   );
 });
@@ -142,6 +149,108 @@ test('the CLI surfaces an unknown --component-type as exit code 2', async () => 
   assert.equal(exitCode, 2);
   const envelope = JSON.parse(stdout) as { verdict: string };
   assert.equal(envelope.verdict, 'ERROR');
+});
+
+// Runs `main` and captures its stdout/exit code -- used below to exercise
+// parseArgs's `true`-flag ambiguity at the CLI layer, which buildContextPacket
+// alone can't reach (parseArgs runs in cli.ts, before buildContextPacket is
+// ever called).
+async function runCli(argv: string[]): Promise<{ exitCode: number; stdout: string }> {
+  const original = process.stdout.write.bind(process.stdout);
+  let stdout = '';
+  process.stdout.write = ((chunk: string) => {
+    stdout += chunk;
+    return true;
+  }) as typeof process.stdout.write;
+  try {
+    const exitCode = await main(argv);
+    return { exitCode, stdout };
+  } finally {
+    process.stdout.write = original;
+  }
+}
+
+// A flag followed by another `--flag` (or last on the line) parses to
+// boolean `true` in parseArgs, not a missing value. Both shapes below must
+// be rejected as bad input (exit 2), not silently resolve componentType to
+// undefined -- see the CLI review finding this closes.
+test('--component-type followed by another flag with no value raises exit 2, not a silently-empty scope', async () => {
+  const { exitCode, stdout } = await runCli([
+    'context',
+    '--component-type',
+    '--bindings',
+    NEWPRODUCT,
+  ]);
+  assert.equal(exitCode, 2);
+  assert.equal((JSON.parse(stdout) as { verdict: string }).verdict, 'ERROR');
+});
+
+test('--component-type as the last token on the line raises exit 2, not a silently-empty scope', async () => {
+  const { exitCode, stdout } = await runCli(['context', '--bindings', NEWPRODUCT, '--component-type']);
+  assert.equal(exitCode, 2);
+  assert.equal((JSON.parse(stdout) as { verdict: string }).verdict, 'ERROR');
+});
+
+test('--all=true raises exit 2 rather than degrading to a scoped packet', async () => {
+  const { exitCode, stdout } = await runCli(['context', '--bindings', NEWPRODUCT, '--all=true']);
+  assert.equal(exitCode, 2);
+  assert.equal((JSON.parse(stdout) as { verdict: string }).verdict, 'ERROR');
+});
+
+test('--all true raises exit 2 rather than degrading to a scoped packet', async () => {
+  const { exitCode, stdout } = await runCli(['context', '--bindings', NEWPRODUCT, '--all', 'true']);
+  assert.equal(exitCode, 2);
+  assert.equal((JSON.parse(stdout) as { verdict: string }).verdict, 'ERROR');
+});
+
+// A component type declared only in bindings.budgets (not componentMap or
+// glossary.componentTags) is a product-configured type, not a typo -- see
+// the review finding this closes. newproduct's bindings declare a "toast"
+// budget with no componentMap entry or tag for it.
+test('a component type known only through bindings.budgets is accepted, not rejected as unknown', () => {
+  const packet = buildContextPacket({ bindingsPath: NEWPRODUCT, componentType: 'toast' });
+  assert.equal(packet.budget, 90);
+});
+
+// Required test 7 (extended): the naive-fixture failure mode. buildExamples
+// used to take a plain prefix of scopedTargets, which sorts by locale first
+// -- so any component with at least `maxExamples` strings in its first
+// locale alone would starve every other locale of examples entirely. This
+// fixture deliberately has more "cta" keys per locale than the default cap.
+function makeManyLocaleProduct(): string {
+  const root = mkdtempSync(join(tmpdir(), 'wos-context-examples-'));
+  const locales = ['en', 'vi'];
+  for (const locale of locales) {
+    mkdirSync(join(root, 'locales', locale), { recursive: true });
+    const entries: Record<string, string> = {};
+    for (let i = 0; i < 8; i++) {
+      entries[`cta.item${i}`] = `${locale}-cta-${i}`;
+    }
+    writeFileSync(join(root, 'locales', locale, 'app.json'), JSON.stringify(entries));
+  }
+  mkdirSync(join(root, 'writing'), { recursive: true });
+  const bindingsPath = join(root, 'writing', 'bindings.jsonc');
+  writeFileSync(
+    bindingsPath,
+    JSON.stringify({
+      product: 'many-locale-examples',
+      locales,
+      i18n: [{ path: 'locales/{locale}/*.json', format: 'nested-json' }],
+      componentMap: { cta: 'cta.*' },
+      budgets: {},
+    }),
+  );
+  return bindingsPath;
+}
+
+test('examples are allocated across every scoped locale, not taken as a prefix of the first locale alone', () => {
+  const bindingsPath = makeManyLocaleProduct();
+  const packet = buildContextPacket({ bindingsPath, componentType: 'cta' });
+  assert.equal(packet.examples.length, DEFAULT_MAX_EXAMPLES);
+  const localesSeen = new Set(packet.examples.map((e) => e.locale));
+  for (const locale of packet.scope.locales) {
+    assert.ok(localesSeen.has(locale), `expected locale "${locale}" represented in examples`);
+  }
 });
 
 // Scope metadata: surface is carried through verbatim, locales come from bindings.

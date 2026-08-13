@@ -185,9 +185,22 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (command === 'context') {
       const bindingsPath = requireString(flags, 'bindings');
+      // Mirrors `lint --file`'s requireString pattern: `--component-type`
+      // (or `--surface`) as the last token on the line, or immediately
+      // followed by another `--flag`, parses to boolean `true`, not a
+      // missing value. Accepting that silently would resolve to `undefined`
+      // scope -- indistinguishable from a correctly-scoped packet for a
+      // component with no vocabulary yet -- for what is actually a mistyped
+      // invocation.
       const componentType =
-        typeof flags['component-type'] === 'string' ? flags['component-type'] : undefined;
-      const surface = typeof flags.surface === 'string' ? flags.surface : undefined;
+        flags['component-type'] === undefined ? undefined : requireString(flags, 'component-type');
+      const surface = flags.surface === undefined ? undefined : requireString(flags, 'surface');
+      // `--all` takes no value; `--all=true` / `--all true` must not
+      // silently degrade to a scoped (here: empty) packet by comparing
+      // the resulting string "true" against the boolean `true`.
+      if (flags.all !== undefined && flags.all !== true) {
+        throw new InputError('--all takes no value');
+      }
       const all = flags.all === true;
       let maxExamples: number | undefined;
       if (typeof flags['max-examples'] === 'string') {
