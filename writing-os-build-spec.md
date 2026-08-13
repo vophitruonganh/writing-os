@@ -138,8 +138,16 @@ tuần đầu. Cổng chặn phải ở nơi không tắt được, tức là CI
   là dữ liệu chứ không phải thất bại; exit `1` dành riêng cho lệnh cổng (`lint`,
   `* validate`) từ Phase B trở đi. Trộn hai loại vào chung một quy ước exit code sẽ
   khiến CI không phân biệt được "có thứ đáng xem" với "phải chặn merge".
+- **Lệnh cổng exit `1` khi và chỉ khi còn ít nhất một finding mức `error` sống sót qua
+  baseline.** Finding mức `warn` vẫn in ra nhưng exit `0`. Không có ràng buộc này thì mọi
+  rule heuristic mới đều chặn merge ngay khi ra đời, trái với nguyên tắc 8 — và hệ quả thực
+  tế là team tắt cổng thay vì sửa rule.
 - Mọi lint rule có id ổn định dạng `term/forbidden-synonym`, `i18n/missing-variable`
-- Mọi finding có `severity: "error" | "warn"`, đọc từ config, không hardcode
+- Mọi finding có `severity: "error" | "warn" | "off"`, đọc từ config, không hardcode.
+  Rule khai `defaultSeverity` và trả finding **không kèm severity**; engine mới là chỗ đóng
+  dấu. Nhờ vậy một rule về mặt cấu trúc không thể tự nâng mình lên `error`, nên nguyên tắc
+  8 là ràng buộc của máy chứ không phải lời hứa. `off` là giá trị hợp lệ: thiếu nó thì cách
+  duy nhất để tắt một rule sai là xoá rule, và người ta sẽ tắt cả cổng thay vì làm vậy.
 - Node ≥ 24 (dùng `node:sqlite` built-in cho corpus index). **Phải xác nhận GitLab runner
   chạy Node 24 trước khi chốt Phase A** — nếu không, index chuyển sang file format riêng.
 
@@ -159,6 +167,7 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos index report` | Báo cáo inconsistency để human ratify | A |
 | `wos index report --max-cluster-size` | Chặn cụm gần trùng phình quá ngưỡng ratify được (mặc định 8) | A |
 | `wos glossary compile` | Compile chuỗi inheritance thành glossary phẳng đã resolve, kèm provenance | B |
+| `wos baseline write` | Ghi baseline từ findings hiện tại, khoá theo hash text | B |
 | `wos lint <files\|dir>` | Chạy toàn bộ linters trên strings/i18n files | B |
 | `wos lint --baseline <f>` | Chỉ report vi phạm mới so với baseline | B |
 | `wos baseline write` | Ghi baseline từ trạng thái hiện tại | E |
