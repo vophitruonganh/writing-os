@@ -1,0 +1,11 @@
+{
+  "i18n": {
+    "missingVariable": "Bạn có thông báo mới",
+    "sharedVariable": "Giỏ hàng ({count})",
+    "doubleVariable": "{count} sản phẩm còn lại",
+    "trailingSpace": "Vui lòng xác nhận lựa chọn",
+    "trailingColon": "Chọn một tùy chọn",
+    "endsWithPeriod": "Thay đổi của bạn đã được lưu.",
+    "endsWithQuestion": "Bạn có muốn tiếp tục không?"
+  }
+}

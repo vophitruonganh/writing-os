@@ -1,0 +1,14 @@
+{
+  // Deliberately non-compliant corpus. Every lint rule shipped in Phase B
+  // gets at least one negative case somewhere in this fixture rather than
+  // each task spinning up its own dirty corpus -- Task 7's baseline ratchet
+  // and Task 8's CI template both need one dirty fixture with a full
+  // baseline of known violations to test against.
+  "product": "dirty",
+  "locales": ["en", "vi"],
+  "i18n": [
+    { "path": "locales/{locale}/*.json", "format": "nested-json" }
+  ],
+  "componentMap": {},
+  "budgets": {}
+}

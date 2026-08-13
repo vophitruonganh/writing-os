@@ -1,0 +1,12 @@
+{
+  "i18n": {
+    "enOnly": "This key exists only in English",
+    "missingVariable": "You have {count} new alerts",
+    "sharedVariable": "Cart ({count})",
+    "doubleVariable": "{count} of {count} items remaining",
+    "trailingSpace": "Please confirm your choice ",
+    "trailingColon": "Select an option:",
+    "endsWithPeriod": "Your changes have been saved.",
+    "endsWithQuestion": "Would you like to continue?"
+  }
+}
