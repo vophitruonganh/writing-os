@@ -1,0 +1,12 @@
+{
+  "name": "writing-os",
+  "version": "0.1.0",
+  "description": "Natural-language writer/curator agents, copy pattern and style skills, and a warning-only i18n lint hook, all backed by the wos kernel.",
+  "author": {
+    "name": "writing-os maintainers"
+  },
+  "homepage": "https://gitlab.example.com/your-group/writing-os",
+  "repository": "https://gitlab.example.com/your-group/writing-os",
+  "license": "UNLICENSED",
+  "keywords": ["i18n", "copywriting", "ui-ux-writing", "glossary"]
+}

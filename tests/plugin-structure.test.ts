@@ -1,0 +1,207 @@
+// Plugin structure test — the deliverable that matters for Task 2 (spec §5.1).
+//
+// A plugin with a component directory in the wrong place, or an agent that
+// declares a forbidden frontmatter field, LOADS ANYWAY: Claude Code silently
+// drops the misplaced directory instead of erroring (gotcha 1), and rejects
+// only the specific field rather than refusing the whole plugin (gotcha 5).
+// A failure class that reports success is the worst kind, so these
+// assertions are a gate rather than a line in prose.
+//
+// Tests 5 through 8 below cover components (skills, agents, hooks) that
+// later tasks in the Phase C plan add. They must hold vacuously today --
+// iterate an empty list and pass -- rather than skip, or they would keep
+// passing silently after the real files never arrive.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+const PLUGIN_ROOT = 'plugin';
+const CLAUDE_PLUGIN_DIR = join(PLUGIN_ROOT, '.claude-plugin');
+const MARKETPLACE_ROOT = 'marketplace';
+
+type PluginManifest = {
+  name?: unknown;
+  version?: unknown;
+  description?: unknown;
+  author?: unknown;
+};
+
+type MarketplaceEntry = { name?: unknown; source?: unknown; description?: unknown };
+type MarketplaceManifest = { name?: unknown; owner?: unknown; plugins?: MarketplaceEntry[] };
+
+function listDirs(path: string): string[] {
+  if (!existsSync(path)) return [];
+  return readdirSync(path, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
+}
+
+function listEntries(path: string): string[] {
+  if (!existsSync(path)) return [];
+  return readdirSync(path).sort();
+}
+
+// YAML frontmatter is parsed at the level this repo needs -- top-level keys
+// only, tolerant of multi-line folded values -- rather than pulling in a
+// YAML dependency the kernel's zero-runtime-deps rule forbids. A top-level
+// key has no leading whitespace; a folded continuation line always does.
+function frontmatterBlock(content: string): string | null {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
+  return match ? match[1]! : null;
+}
+
+function topLevelKeys(block: string): string[] {
+  return block
+    .split('\n')
+    .filter((line) => /^[a-zA-Z_-]+:/.test(line))
+    .map((line) => line.split(':')[0]!.trim());
+}
+
+function agentFiles(): string[] {
+  const dir = join(PLUGIN_ROOT, 'agents');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => join(dir, f))
+    .sort();
+}
+
+function skillDirs(): string[] {
+  const dir = join(PLUGIN_ROOT, 'skills');
+  if (!existsSync(dir)) return [];
+  return listDirs(dir).map((d) => join(dir, d));
+}
+
+// Recursively collects every "command" string value out of hooks.json, at
+// any nesting depth -- the schema nests hooks under event name and matcher,
+// and a shallow scan would miss commands one PostToolUse entry adds later.
+function hookCommands(value: unknown): string[] {
+  if (typeof value === 'string') return [];
+  if (Array.isArray(value)) return value.flatMap(hookCommands);
+  if (value && typeof value === 'object') {
+    const out: string[] = [];
+    for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+      if (key === 'command' && typeof v === 'string') out.push(v);
+      else out.push(...hookCommands(v));
+    }
+    return out;
+  }
+  return [];
+}
+
+test('plugin/.claude-plugin/ contains plugin.json and nothing else', () => {
+  assert.ok(existsSync(CLAUDE_PLUGIN_DIR), `expected ${CLAUDE_PLUGIN_DIR} to exist`);
+  assert.deepEqual(
+    listEntries(CLAUDE_PLUGIN_DIR),
+    ['plugin.json'],
+    'a component directory placed inside .claude-plugin/ loads with its contents silently missing (spec §5.1 gotcha 1)',
+  );
+});
+
+test('plugin.json parses and carries name, version, description, author', () => {
+  const raw = readFileSync(join(CLAUDE_PLUGIN_DIR, 'plugin.json'), 'utf8');
+  const manifest = JSON.parse(raw) as PluginManifest;
+  assert.equal(typeof manifest.name, 'string');
+  assert.equal(typeof manifest.version, 'string');
+  assert.equal(typeof manifest.description, 'string');
+  assert.equal(typeof manifest.author, 'object');
+});
+
+test('component directories live at plugin/, not under .claude-plugin/', () => {
+  const misplaced = ['agents', 'commands', 'skills', 'hooks'].filter((name) =>
+    existsSync(join(CLAUDE_PLUGIN_DIR, name)),
+  );
+  assert.deepEqual(misplaced, [], `found component directories nested under ${CLAUDE_PLUGIN_DIR}`);
+});
+
+test('no CLAUDE.md at plugin root', () => {
+  // Not loaded as context (spec §5.1 gotcha 2) -- its presence would be a
+  // lie about where a reader should look for plugin instructions.
+  assert.ok(
+    !existsSync(join(PLUGIN_ROOT, 'CLAUDE.md')),
+    'plugin/CLAUDE.md is never loaded as context; instructions belong in a skill',
+  );
+});
+
+test('every plugin/skills/*/ contains a SKILL.md', () => {
+  const missing = skillDirs().filter((dir) => !existsSync(join(dir, 'SKILL.md')));
+  assert.deepEqual(missing, [], `these skill directories have no SKILL.md: ${missing.join(', ')}`);
+});
+
+test('every file under plugin/agents/ has YAML frontmatter with name and description', () => {
+  const missing: string[] = [];
+  for (const file of agentFiles()) {
+    const block = frontmatterBlock(readFileSync(file, 'utf8'));
+    const keys = block ? topLevelKeys(block) : [];
+    if (!keys.includes('name') || !keys.includes('description')) missing.push(file);
+  }
+  assert.deepEqual(missing, [], `these agent files are missing name/description frontmatter: ${missing.join(', ')}`);
+});
+
+test('no agent frontmatter contains hooks, mcpServers, or permissionMode', () => {
+  // Plugin-shipped agents don't support these fields for security reasons
+  // (confirmed against the live plugins reference); Claude Code rejects
+  // them at load. disallowedTools is the supported equivalent.
+  const offenders: string[] = [];
+  for (const file of agentFiles()) {
+    const block = frontmatterBlock(readFileSync(file, 'utf8'));
+    const keys = block ? topLevelKeys(block) : [];
+    for (const forbidden of ['hooks', 'mcpServers', 'permissionMode']) {
+      if (keys.includes(forbidden)) offenders.push(`${file}: ${forbidden}`);
+    }
+  }
+  assert.deepEqual(offenders, [], `forbidden frontmatter field present: ${offenders.join(', ')}`);
+});
+
+test('every script path in plugin/hooks/hooks.json starts with ${CLAUDE_PLUGIN_ROOT}', () => {
+  const hooksPath = join(PLUGIN_ROOT, 'hooks', 'hooks.json');
+  if (!existsSync(hooksPath)) return; // vacuous until Task 5 adds the hook
+  const config = JSON.parse(readFileSync(hooksPath, 'utf8')) as unknown;
+  const commands = hookCommands(config);
+  assert.ok(commands.length > 0, 'expected hooks.json to declare at least one command');
+  const bad = commands.filter((cmd) => !cmd.replace(/^"/, '').startsWith('${CLAUDE_PLUGIN_ROOT}'));
+  assert.deepEqual(bad, [], `hook command has a non-portable path (spec §5.1 gotcha 4): ${bad.join(', ')}`);
+});
+
+test('marketplace.json parses and lists the plugin by its plugin.json name', () => {
+  const marketplacePath = join(MARKETPLACE_ROOT, '.claude-plugin', 'marketplace.json');
+  const manifestPath = join(CLAUDE_PLUGIN_DIR, 'plugin.json');
+  assert.ok(existsSync(marketplacePath), `expected ${marketplacePath} to exist`);
+  const marketplace = JSON.parse(readFileSync(marketplacePath, 'utf8')) as MarketplaceManifest;
+  const plugin = JSON.parse(readFileSync(manifestPath, 'utf8')) as PluginManifest;
+  assert.equal(typeof marketplace.name, 'string');
+  assert.equal(typeof marketplace.owner, 'object');
+  assert.ok(Array.isArray(marketplace.plugins), 'expected marketplace.json to declare a plugins array');
+  const names = (marketplace.plugins ?? []).map((p) => p.name);
+  assert.ok(names.includes(plugin.name), `expected marketplace.json plugins[] to list "${String(plugin.name)}"`);
+});
+
+test('marketplace/.claude-plugin/ contains only marketplace.json', () => {
+  const dir = join(MARKETPLACE_ROOT, '.claude-plugin');
+  assert.deepEqual(listEntries(dir), ['marketplace.json']);
+});
+
+test('plugin.json is valid JSON, not JSONC -- Claude Code parses it as strict JSON', () => {
+  // Unlike the kernel's own config (writing/*.jsonc, JSONC by 4.1's locked
+  // decision), plugin.json and marketplace.json are read by Claude Code's
+  // own loader, which the live plugins reference documents as standard
+  // JSON with no comment support. A stray // comment here would be a
+  // silent plugin-load failure, not a lint error.
+  const raw = readFileSync(join(CLAUDE_PLUGIN_DIR, 'plugin.json'), 'utf8');
+  // A `//` comment marker is only a JSONC leak when it isn't part of a URL
+  // scheme like "https://" inside a string value -- match `//` not preceded
+  // by `:`, which is exactly the shape a `// comment` starts with.
+  assert.doesNotMatch(raw, /[^:]\/\//, 'plugin.json must not contain JSONC-style comments');
+  assert.doesNotThrow(() => JSON.parse(raw));
+});
+
+test('the structure gate can fail -- planting a stray file inside .claude-plugin/ would be caught', () => {
+  // Guards the gate itself: prove the assertion in test 1 is not
+  // vacuously true because listEntries() always returns an empty array.
+  assert.equal(statSync(join(CLAUDE_PLUGIN_DIR, 'plugin.json')).isFile(), true);
+  const entries = listEntries(CLAUDE_PLUGIN_DIR);
+  assert.ok(entries.length >= 1);
+  assert.ok(!entries.includes('agents'), 'sanity check would have failed if agents/ were nested here');
+});
