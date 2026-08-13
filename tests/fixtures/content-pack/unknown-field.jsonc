@@ -1,0 +1,6 @@
+// Regression fixture: "placeholderMarker" is a typo of "placeholderMarkers".
+// Without field validation this compiles silently to a pack whose
+// placeholder-marker list is empty -- see tests/rules-content.test.ts.
+{
+  "placeholderMarker": ["TODO"]
+}

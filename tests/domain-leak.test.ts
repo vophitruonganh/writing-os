@@ -2,10 +2,32 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseJsonc } from '../src/config/jsonc.ts';
 
 type Rules = { bannedSubstrings: string[]; allowedNonAscii: string[] };
+type ContentPackShape = {
+  placeholderMarkers?: string[];
+  bannedPhrases?: Record<string, string[]>;
+};
 
 const rules = JSON.parse(readFileSync('tests/domain-leak.rules.json', 'utf8')) as Rules;
+
+// The gate's banned-substring list must not need a second, manually
+// maintained copy of every phrase a content pack already bans -- that is
+// the same "two authorities for one value" failure Task 3 exists to
+// prevent, just one level up: a marker added to
+// knowledge/factory/content.jsonc (placeholderMarkers or any locale's
+// bannedPhrases) is domain vocabulary by definition, and must extend this
+// gate automatically rather than requiring a second edit here that can
+// silently drift out of sync.
+function bannedSubstringsFromContentPack(): string[] {
+  const raw = readFileSync('knowledge/factory/content.jsonc', 'utf8');
+  const pack = parseJsonc<ContentPackShape>(raw, 'knowledge/factory/content.jsonc');
+  const fromBannedPhrases = Object.values(pack.bannedPhrases ?? {}).flat();
+  return [...(pack.placeholderMarkers ?? []), ...fromBannedPhrases];
+}
+
+const bannedSubstrings = [...new Set([...rules.bannedSubstrings, ...bannedSubstringsFromContentPack()])];
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -38,14 +60,32 @@ test('no source file contains a non-ASCII string literal', () => {
 });
 
 test('no source file contains a banned domain phrase', () => {
+  // Scanned over stripComments() output, the same way the non-ASCII check
+  // above (via stringLiterals) already ignores comments -- a marker like
+  // "xxx" or "[placeholder]" naming itself inside a doc comment (this file
+  // and src/lint/rules/content.ts both do exactly that) is not a leak.
   const offenders: string[] = [];
   for (const file of sourceFiles('src')) {
-    const lowered = readFileSync(file, 'utf8').toLowerCase();
-    for (const banned of rules.bannedSubstrings) {
-      if (lowered.includes(banned)) offenders.push(`${file}: ${banned}`);
+    const lowered = stripComments(readFileSync(file, 'utf8')).toLowerCase();
+    for (const banned of bannedSubstrings) {
+      if (lowered.includes(banned.toLowerCase())) offenders.push(`${file}: ${banned}`);
     }
   }
   assert.deepEqual(offenders, [], `banned phrase in src/:\n${offenders.join('\n')}`);
+});
+
+test('the banned list actually picks up every marker/phrase the factory content pack declares', () => {
+  // Regression guard for the gate itself: if a future marker is added to
+  // knowledge/factory/content.jsonc without a matching entry here, this is
+  // the test that would catch the gate silently not extending.
+  const fromPack = bannedSubstringsFromContentPack();
+  assert.ok(fromPack.length > 0, 'expected the factory content pack to declare at least one marker/phrase');
+  for (const phrase of fromPack) {
+    assert.ok(
+      bannedSubstrings.includes(phrase),
+      `expected the derived banned list to include "${phrase}"`,
+    );
+  }
 });
 
 test('the gate actually detects a planted violation', () => {

@@ -27,17 +27,53 @@ export function loadContentPack(bindings: Bindings): ContentPack {
     throw new InputError(`content pack not found: ${packPath}`);
   }
   const parsed = parseJsonc<Record<string, unknown>>(raw, packPath);
+  // A misspelled top-level field (`"placeholderMarker"` for
+  // `"placeholderMarkers"`) must not compile silently to a pack with that
+  // section empty -- the same "a typo must not look like an empty layer"
+  // failure src/glossary/compile.ts's readLayer guards against for term
+  // fields, one level up here for the pack's own shape.
+  for (const field of Object.keys(parsed)) {
+    if (!KNOWN_CONTENT_FIELDS.has(field)) {
+      throw new InputError(`${packPath}: unrecognised field "${field}"`);
+    }
+  }
   return {
-    placeholderMarkers: asStringArray(parsed.placeholderMarkers, packPath, 'placeholderMarkers'),
-    bannedPhrases: asLocaleListMap(parsed.bannedPhrases, packPath, 'bannedPhrases'),
+    // NFC-normalised here, at the one place a marker/phrase enters the
+    // compiled pack, so markerMatches' literal-substring branch (the
+    // bracketed/punctuated markers that skip tokenize()'s own NFC pass)
+    // always compares against text that src/lint/run.ts has already
+    // NFC-normalised on the other side. Without this, a pack authored (or
+    // round-tripped) in NFD silently never matches -- same characters,
+    // different code points.
+    placeholderMarkers: normalizeAll(
+      asStringArray(parsed.placeholderMarkers, packPath, 'placeholderMarkers'),
+    ),
+    bannedPhrases: normalizeLocaleListMap(
+      asLocaleListMap(parsed.bannedPhrases, packPath, 'bannedPhrases'),
+    ),
     // styleGroups is Task 6's field; Task 4 only needs the pack to tolerate
     // its absence so knowledge/factory/content.jsonc does not have to carry
-    // an empty object it does not use yet.
+    // an empty object it does not use yet. Component-type ids, not locale
+    // prose, so NFC-normalising them is unnecessary (though harmless).
     styleGroups:
       parsed.styleGroups === undefined
         ? {}
         : asLocaleListMap(parsed.styleGroups, packPath, 'styleGroups'),
   };
+}
+
+const KNOWN_CONTENT_FIELDS = new Set(['placeholderMarkers', 'bannedPhrases', 'styleGroups']);
+
+function normalizeAll(values: string[]): string[] {
+  return values.map((value) => value.normalize('NFC'));
+}
+
+function normalizeLocaleListMap(map: Record<string, string[]>): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+  for (const [locale, values] of Object.entries(map)) {
+    result[locale] = normalizeAll(values);
+  }
+  return result;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

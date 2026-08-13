@@ -11,7 +11,7 @@
 // here -- the domain-leak gate is not what stops that hardcoding, since
 // component-type ids are ASCII technical strings, but a product's own set of
 // button-like components is still product configuration, not kernel logic.
-import { PLACEHOLDER } from '../../corpus/placeholder.ts';
+import { stripPlaceholders } from '../../corpus/placeholder.ts';
 import type { ContentPack, Rule, RuleContext, RuleFinding } from '../types.ts';
 
 // Case-preserving word extraction, matching the word shape term.ts already
@@ -22,8 +22,11 @@ const WORD = /\p{L}[\p{L}\p{M}\p{N}]*|\p{N}+/gu;
 function words(text: string): string[] {
   // Placeholders are not prose -- `{count}` is a variable name a writer does
   // not control the casing of, so it must never be judged as a capitalised
-  // word.
-  return text.replace(PLACEHOLDER, ' ').match(WORD) ?? [];
+  // word. This strips whole ICU constructs too (`{count, plural, one
+  // {Delete item} other {Delete items}}`): the wording inside an ICU
+  // sub-pattern is placeholder content, not copy the writer controls the
+  // casing of either.
+  return stripPlaceholders(text).match(WORD) ?? [];
 }
 
 // A word starting with an uppercase letter is only a sentence-case violation
@@ -39,13 +42,22 @@ function isButtonLike(content: ContentPack, componentType: string | null): boole
   return (content.styleGroups.buttonLike ?? []).includes(componentType);
 }
 
+// Compares the primary language subtag only (BCP 47's first `-`/`_`-delimited
+// segment), not the full locale tag: a bindings file scoping locales as
+// `en-US`/`vi-VN` must still trip both rules on the English side, not lose
+// them outright because `"en-US" !== "en"` never matches. `isEnglish`
+// intentionally has no equivalent narrowing for non-`en` locales -- both
+// rules in this file are EN-specific by design, and style/vi/* is a
+// deliberately separate, deferred rule family (Phase B plan) rather than one
+// heuristic trying to serve both locales.
+function isEnglish(locale: string): boolean {
+  return locale.split(/[-_]/)[0]!.toLowerCase() === 'en';
+}
+
 function checkSentenceCaseButton(ctx: RuleContext): RuleFinding[] {
   const findings: RuleFinding[] = [];
   for (const target of ctx.targets) {
-    // Both rules in this file are EN-specific by design -- style/vi/* is a
-    // deliberately separate, deferred rule family (Phase B plan) rather
-    // than one heuristic trying to serve both locales.
-    if (target.locale !== 'en') continue;
+    if (!isEnglish(target.locale)) continue;
     if (!isButtonLike(ctx.content, target.componentType)) continue;
     const ws = words(target.text);
     const offender = ws.slice(1).find(isTitleCaseWord);
@@ -65,7 +77,7 @@ function checkSentenceCaseButton(ctx: RuleContext): RuleFinding[] {
 function checkPunctuationButton(ctx: RuleContext): RuleFinding[] {
   const findings: RuleFinding[] = [];
   for (const target of ctx.targets) {
-    if (target.locale !== 'en') continue;
+    if (!isEnglish(target.locale)) continue;
     if (!isButtonLike(ctx.content, target.componentType)) continue;
     if (!target.text.endsWith('.')) continue;
     findings.push({

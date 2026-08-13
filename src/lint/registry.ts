@@ -1,6 +1,7 @@
 import { bannedPhraseRule, placeholderRule } from './rules/content.ts';
 import {
   concatenationTrapRule,
+  duplicateKeyRule,
   missingLocaleRule,
   missingVariableRule,
 } from './rules/i18n.ts';
@@ -22,6 +23,7 @@ export const REGISTRY: Rule[] = [
   bannedPhraseRule,
   placeholderRule,
   concatenationTrapRule,
+  duplicateKeyRule,
   missingLocaleRule,
   missingVariableRule,
   overBudgetRule,

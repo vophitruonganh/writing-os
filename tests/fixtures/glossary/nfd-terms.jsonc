@@ -1,0 +1,18 @@
+// Regression fixture for NFC normalisation: this term is authored with
+// Vietnamese text in NFD (decomposed) form -- a base letter followed by a
+// combining diacritic -- the way a macOS filesystem round-trip or some
+// editors can produce. tests/glossary-compile.test.ts asserts this compiles
+// to the same canonical/forbidden values as the NFC-authored equivalent.
+[
+  {
+    "id": "delete-nfd",
+    "canonical": {
+      "vi": "Xóa"
+    },
+    "forbidden": {
+      "vi": [
+        "Loại bỏ"
+      ]
+    }
+  }
+]

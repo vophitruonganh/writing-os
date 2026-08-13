@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runLint } from '../src/lint/run.ts';
 import { canonicalCasingRule, forbiddenSynonymRule } from '../src/lint/rules/term.ts';
+import { compileGlossary } from '../src/glossary/compile.ts';
 import type { Bindings } from '../src/config/bindings.ts';
 import type { CompiledGlossary } from '../src/glossary/types.ts';
 import type { Finding } from '../src/envelope.ts';
@@ -137,4 +138,38 @@ test('term/forbidden-synonym: a glossary term with no forbidden entries for a lo
   };
   assert.deepEqual(forbiddenSynonymRule.check(ctx), []);
   assert.deepEqual(canonicalCasingRule.check(ctx), []);
+});
+
+test('term/forbidden-synonym: fires the same whether the glossary term is authored in NFC or NFD Unicode', () => {
+  // tests/fixtures/glossary/{nfc,nfd-terms}.jsonc author the same forbidden
+  // variant two ways. Target text is always NFC (src/lint/run.ts normalises
+  // it), so an unnormalised NFD-authored glossary must not silently turn
+  // this error-severity rule off.
+  const glossaryFromNfd = compileGlossary({
+    ...makeBindings(),
+    glossary: { layers: ['nfd-terms.jsonc'] },
+    root: 'tests/fixtures/glossary',
+  });
+  const glossaryFromNfc = compileGlossary({
+    ...makeBindings(),
+    glossary: { layers: ['nfc-terms.jsonc'] },
+    root: 'tests/fixtures/glossary',
+  });
+  const target = {
+    product: 'test-product',
+    locale: 'vi',
+    file: 'app.json',
+    key: 'action.deleteForever',
+    text: 'Loại bỏ vĩnh viễn'.normalize('NFC'),
+    componentType: null,
+  };
+  const baseCtx = {
+    bindings: makeBindings(),
+    targets: [target],
+    content: { placeholderMarkers: [], bannedPhrases: {}, styleGroups: {} },
+  };
+  const findingsFromNfd = forbiddenSynonymRule.check({ ...baseCtx, glossary: glossaryFromNfd });
+  const findingsFromNfc = forbiddenSynonymRule.check({ ...baseCtx, glossary: glossaryFromNfc });
+  assert.equal(findingsFromNfd.length, 1);
+  assert.deepEqual(findingsFromNfd, findingsFromNfc);
 });

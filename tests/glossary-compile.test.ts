@@ -119,9 +119,33 @@ test('a canonical value that is a string instead of a locale map raises InputErr
   );
 });
 
+test('a term authored in NFD (decomposed Unicode) compiles to the same canonical/forbidden values as its NFC-authored twin', () => {
+  // The values are byte-identical text authored two ways -- a base letter
+  // plus combining diacritic (NFD) versus a precomposed code point (NFC), as
+  // a macOS filesystem round-trip or some editors can produce. Without
+  // compile-time normalisation, mergeTerm would carry the NFD bytes straight
+  // through, and term.ts's plain toLowerCase() comparison against
+  // NFC-normalised corpus text (src/lint/run.ts) would never match.
+  const nfd = compileGlossary(makeBindings('tests/fixtures/glossary', ['nfd-terms.jsonc']));
+  const nfc = compileGlossary(makeBindings('tests/fixtures/glossary', ['nfc-terms.jsonc']));
+  const nfdTerm = nfd.terms.find((t) => t.id === 'delete-nfd');
+  const nfcTerm = nfc.terms.find((t) => t.id === 'delete-nfd');
+  assert.ok(nfdTerm && nfcTerm);
+  assert.equal(nfdTerm!.canonical.vi, nfcTerm!.canonical.vi);
+  assert.deepEqual(nfdTerm!.forbidden.vi, nfcTerm!.forbidden.vi);
+  assert.equal(nfdTerm!.canonical.vi, nfdTerm!.canonical.vi!.normalize('NFC'));
+});
+
 test('a null entry in a glossary layer array raises InputError naming the file and index', () => {
   assert.throws(
     () => compileGlossary(makeBindings('tests/fixtures/glossary', ['null-entry.jsonc'])),
     /null-entry\.jsonc: glossary layer entry 0 must be an object/,
+  );
+});
+
+test('a misspelled term field ("forbiden" for "forbidden") raises InputError naming the term and field, instead of silently compiling to an empty section', () => {
+  assert.throws(
+    () => compileGlossary(makeBindings('tests/fixtures/glossary', ['unknown-field.jsonc'])),
+    /unknown-field\.jsonc: sign-out has unrecognised field "forbiden"/,
   );
 });

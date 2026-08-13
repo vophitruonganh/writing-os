@@ -1,0 +1,10 @@
+// NFC-authored twin of nfd-terms.jsonc -- same term, same characters,
+// composed (precomposed) code points instead of decomposed ones. The two
+// must compile to byte-identical canonical/forbidden values.
+[
+  {
+    "id": "delete-nfd",
+    "canonical": { "vi": "Xóa" },
+    "forbidden": { "vi": ["Loại bỏ"] }
+  }
+]

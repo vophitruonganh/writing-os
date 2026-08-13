@@ -8,5 +8,8 @@
   },
   "onboarding": {
     "welcome": "Welcome aboard"
+  },
+  "notifications": {
+    "unreadCount": "You have {count, plural, one {# item} other {# items}}"
   }
 }

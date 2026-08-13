@@ -1,0 +1,14 @@
+{
+  // Regression fixture for the style/en/* locale gate: bindings that scope
+  // locales with region subtags (en-US, vi-VN) instead of the bare en/vi
+  // every other fixture uses. Both style rules must still fire against the
+  // English side -- see tests/rules-style-en.test.ts.
+  "product": "locale-region",
+  "locales": ["en-US", "vi-VN"],
+  "i18n": [
+    { "path": "locales/{locale}/*.json", "format": "nested-json" }
+  ],
+  "componentMap": { "button": "style.*" },
+  "budgets": {},
+  "content": { "pack": "../../../knowledge/factory/content.jsonc" }
+}

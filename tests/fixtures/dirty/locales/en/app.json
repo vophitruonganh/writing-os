@@ -7,7 +7,9 @@
     "trailingSpace": "Please confirm your choice ",
     "trailingColon": "Select an option:",
     "endsWithPeriod": "Your changes have been saved.",
-    "endsWithQuestion": "Would you like to continue?"
+    "endsWithQuestion": "Would you like to continue?",
+    "icuParity": "Save {count, plural, one {Item} other {Items}}",
+    "dottedVariable": "Hello {user.name}"
   },
   "length": {
     "overBudget": "This label text is way too long for the configured budget",
@@ -34,6 +36,7 @@
     "acronym": "Export to PDF",
     "placeholder": "Save {count} items",
     "punctuation": "Save changes.",
-    "localeGuard": "Continue"
+    "localeGuard": "Continue",
+    "icuButton": "Save {count, plural, one {Delete item} other {Delete items}}"
   }
 }

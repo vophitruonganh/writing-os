@@ -55,6 +55,17 @@ function readLayer(root: string, layer: string): GlossaryLayerTerm[] {
       throw new InputError(`${layer}: duplicate glossary term id within one layer: ${term.id}`);
     }
     seenInLayer.add(term.id);
+    // A misspelled field (`"forbiden"` for `"forbidden"`) must not compile
+    // silently to a term with that section empty -- the same "a typo must
+    // not look like an empty layer" failure the missing-layer-path guard
+    // above already exists to prevent, one level down. An empty section is
+    // legitimate when the field is simply omitted; it is never legitimate
+    // when the field is present under the wrong name.
+    for (const field of Object.keys(term)) {
+      if (!KNOWN_TERM_FIELDS.has(field)) {
+        throw new InputError(`${layer}: ${term.id} has unrecognised field "${field}"`);
+      }
+    }
     validateLocaleMap(layer, term.id, 'canonical', term.canonical);
     validateLocaleListMap(layer, term.id, 'forbidden', term.forbidden);
     if (term.note !== undefined && typeof term.note !== 'string') {
@@ -63,6 +74,8 @@ function readLayer(root: string, layer: string): GlossaryLayerTerm[] {
   });
   return parsed as GlossaryLayerTerm[];
 }
+
+const KNOWN_TERM_FIELDS = new Set(['id', 'canonical', 'forbidden', 'note']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -111,14 +124,24 @@ function mergeTerm(base: GlossaryTerm | undefined, incoming: GlossaryLayerTerm, 
     provenance: {},
   };
   for (const locale of Object.keys(incoming.canonical ?? {}).sort()) {
-    merged.canonical[locale] = incoming.canonical![locale]!;
+    // NFC-normalise here, at the one place every term value enters the
+    // compiled table, so term.ts's plain toLowerCase() comparisons -- run
+    // against target.text, which src/lint/run.ts already NFC-normalises --
+    // always compare like-for-like. Without this, a glossary authored (or
+    // round-tripped through a filesystem/editor that decomposes) in NFD
+    // silently never matches NFC corpus text: same characters, different
+    // code points, term/forbidden-synonym and term/canonical-casing both
+    // stay quiet on a term that is actually in violation.
+    merged.canonical[locale] = incoming.canonical![locale]!.normalize('NFC');
     merged.provenance[`canonical.${locale}`] = layer;
   }
   for (const locale of Object.keys(incoming.forbidden ?? {}).sort()) {
     // Replace, not union: a later layer must be able to un-forbid a term its
     // upstream forbade, or a shared glossary becomes something teams route
     // around instead of override.
-    merged.forbidden[locale] = [...incoming.forbidden![locale]!].sort();
+    merged.forbidden[locale] = [...incoming.forbidden![locale]!]
+      .map((variant) => variant.normalize('NFC'))
+      .sort();
     merged.provenance[`forbidden.${locale}`] = layer;
   }
   if (incoming.note !== undefined) {

@@ -2,7 +2,7 @@
 // placeholders, and its trailing shape across locales. None of these read
 // the glossary or the content pack -- they only need the raw corpus that
 // RuleContext.targets already carries.
-import { PLACEHOLDER } from '../../corpus/placeholder.ts';
+import { placeholderNames } from '../../corpus/placeholder.ts';
 import type { LintTarget, Rule, RuleContext, RuleFinding } from '../types.ts';
 
 // A string ending mid-clause -- leading/trailing whitespace, or one of these
@@ -10,6 +10,17 @@ import type { LintTarget, Rule, RuleContext, RuleFinding } from '../types.ts';
 // mechanical rather than clever: a heuristic that argues with writers about
 // phrasing is not what this rule is for.
 const TRAP_ENDING = /[,:;+-]$/;
+
+// Separates key and locale in a composite map key, matching the convention
+// src/index/report.ts already uses for the same (key, locale) pairing. A
+// NUL byte can never appear in an authored i18n key or locale tag, unlike a
+// plain space (`${key} ${locale}`), which a key containing a literal space
+// could collide with.
+const KEY_LOCALE_SEP = '\u0000';
+
+function keyLocale(key: string, locale: string): string {
+  return `${key}${KEY_LOCALE_SEP}${locale}`;
+}
 
 function groupLocalesByKey(targets: LintTarget[]): Map<string, Set<string>> {
   const byKey = new Map<string, Set<string>>();
@@ -43,7 +54,13 @@ function checkMissingLocale(ctx: RuleContext): RuleFinding[] {
 function checkMissingVariable(ctx: RuleContext): RuleFinding[] {
   const textByKeyLocale = new Map<string, string>();
   for (const target of ctx.targets) {
-    textByKeyLocale.set(`${target.key} ${target.locale}`, target.text);
+    // The i18n glob (`locales/{locale}/*.json`) legitimately matches several
+    // files per locale, so two files defining the same key for the same
+    // locale is possible corpus data, not just a hypothetical. Last-wins
+    // here would silently drop whichever file readCorpus returned first;
+    // checkDuplicateKey below is what surfaces that instead of leaving it
+    // to this map to paper over.
+    textByKeyLocale.set(keyLocale(target.key, target.locale), target.text);
   }
   const byKey = groupLocalesByKey(ctx.targets);
   const findings: RuleFinding[] = [];
@@ -51,12 +68,10 @@ function checkMissingVariable(ctx: RuleContext): RuleFinding[] {
     const locales = byKey.get(key)!;
     for (const base of ctx.bindings.locales) {
       if (!locales.has(base)) continue;
-      const baseVars = new Set(textByKeyLocale.get(`${key} ${base}`)!.match(PLACEHOLDER) ?? []);
+      const baseVars = placeholderNames(textByKeyLocale.get(keyLocale(key, base))!);
       for (const other of ctx.bindings.locales) {
         if (other === base || !locales.has(other)) continue;
-        const otherVars = new Set(
-          textByKeyLocale.get(`${key} ${other}`)!.match(PLACEHOLDER) ?? [],
-        );
+        const otherVars = placeholderNames(textByKeyLocale.get(keyLocale(key, other))!);
         for (const variable of [...baseVars].sort()) {
           // Presence, not arity: a placeholder repeated within one locale's
           // text still collapses to one Set entry, so {count} used twice
@@ -75,6 +90,40 @@ function checkMissingVariable(ctx: RuleContext): RuleFinding[] {
     }
   }
   return findings;
+}
+
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+// A key defined by more than one file for the same locale is ambiguous: the
+// corpus does not say which file's text is authoritative, and every other
+// rule in this file (checkMissingVariable above, checkMissingLocale) can
+// only see one text per (key, locale) at a time. Surfacing the ambiguity
+// itself, rather than resolving it silently, is what keeps a duplicated key
+// from quietly swallowing whichever file readCorpus happened to read last.
+function checkDuplicateKey(ctx: RuleContext): RuleFinding[] {
+  const filesByKeyLocale = new Map<string, string[]>();
+  for (const target of ctx.targets) {
+    const composite = keyLocale(target.key, target.locale);
+    const files = filesByKeyLocale.get(composite);
+    if (files === undefined) filesByKeyLocale.set(composite, [target.file]);
+    else files.push(target.file);
+  }
+  const findings: RuleFinding[] = [];
+  for (const [composite, files] of filesByKeyLocale) {
+    if (files.length < 2) continue;
+    const [key, locale] = composite.split(KEY_LOCALE_SEP) as [string, string];
+    const sortedFiles = [...files].sort(byCodeUnit);
+    findings.push({
+      rule: 'i18n/duplicate-key',
+      message: `key defined in more than one file for locale ${locale}: ${sortedFiles.join(', ')}`,
+      key,
+      locale,
+      data: { files: sortedFiles },
+    });
+  }
+  return findings.sort(
+    (a, b) => byCodeUnit(a.key ?? '', b.key ?? '') || byCodeUnit(a.locale ?? '', b.locale ?? ''),
+  );
 }
 
 function checkConcatenationTrap(ctx: RuleContext): RuleFinding[] {
@@ -112,4 +161,10 @@ export const concatenationTrapRule: Rule = {
   id: 'i18n/concatenation-trap',
   defaultSeverity: 'warn',
   check: checkConcatenationTrap,
+};
+
+export const duplicateKeyRule: Rule = {
+  id: 'i18n/duplicate-key',
+  defaultSeverity: 'error',
+  check: checkDuplicateKey,
 };

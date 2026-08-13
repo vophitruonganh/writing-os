@@ -8,5 +8,8 @@
   },
   "onboarding": {
     "welcome": "Chào mừng"
+  },
+  "notifications": {
+    "unreadCount": "Bạn có {count, plural, one {# mục} other {# mục}}"
   }
 }

@@ -1,0 +1,11 @@
+// Regression fixture: "forbiden" is a typo of "forbidden". Without field
+// validation this compiles silently to a term whose forbidden section is
+// empty, and term/forbidden-synonym never fires -- see
+// tests/glossary-compile.test.ts.
+[
+  {
+    "id": "sign-out",
+    "canonical": { "vi": "Đăng xuất" },
+    "forbiden": { "vi": ["Thoát"] }
+  }
+]

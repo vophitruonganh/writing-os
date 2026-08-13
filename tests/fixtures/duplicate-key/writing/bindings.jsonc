@@ -1,0 +1,13 @@
+{
+  // Regression fixture for i18n/duplicate-key: the i18n glob
+  // (locales/{locale}/*.json) legitimately matches more than one file per
+  // locale, and two of them defining the same key must be surfaced, not
+  // silently resolved by last-file-wins. See tests/rules-i18n.test.ts.
+  "product": "duplicate-key",
+  "locales": ["en", "vi"],
+  "i18n": [
+    { "path": "locales/{locale}/*.json", "format": "nested-json" }
+  ],
+  "componentMap": {},
+  "budgets": {}
+}

@@ -113,6 +113,14 @@ test('a content.pack whose JSON is malformed raises InputError naming the file',
   assert.throws(() => loadContentPack(bindings), /malformed\.jsonc/);
 });
 
+test('a content.pack with a misspelled field ("placeholderMarker" for "placeholderMarkers") raises InputError naming the field, instead of silently compiling to an empty section', () => {
+  const bindings = makeBindings('tests/fixtures/content-pack', 'unknown-field.jsonc');
+  assert.throws(
+    () => loadContentPack(bindings),
+    /unknown-field\.jsonc: unrecognised field "placeholderMarker"/,
+  );
+});
+
 test('no content.pack configured yields an empty pack rather than throwing', () => {
   const bindings = makeBindings('tests/fixtures/content-pack', null);
   assert.deepEqual(loadContentPack(bindings), {

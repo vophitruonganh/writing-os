@@ -5,6 +5,7 @@ import type { Finding } from '../src/envelope.ts';
 
 const DIRTY_BINDINGS = 'tests/fixtures/dirty/writing/bindings.jsonc';
 const NEWPRODUCT_BINDINGS = 'tests/fixtures/newproduct/writing/bindings.jsonc';
+const LOCALE_REGION_BINDINGS = 'tests/fixtures/locale-region/writing/bindings.jsonc';
 
 // Same pattern as tests/rules-i18n.test.ts and tests/rules-term.test.ts:
 // filter to one rule's findings so this file does not have to know about the
@@ -81,4 +82,19 @@ test('style/en rules: a VI string on a button-like component is untouched by bot
 test('style/en rules: the new-product fixture (clean corpus) produces no findings', () => {
   assert.deepEqual(findingsFor(NEWPRODUCT_BINDINGS, 'style/en/sentence-case-button'), []);
   assert.deepEqual(findingsFor(NEWPRODUCT_BINDINGS, 'style/en/punctuation-button'), []);
+});
+
+test('style/en rules: a region-qualified locale (en-US) still trips both rules -- an exact compare against "en" must not lose the whole rule family', () => {
+  const sentenceCase = findingsFor(LOCALE_REGION_BINDINGS, 'style/en/sentence-case-button');
+  const punctuation = findingsFor(LOCALE_REGION_BINDINGS, 'style/en/punctuation-button');
+  assert.equal(sentenceCase.filter((f) => f.key === 'style.titleCase').length, 1);
+  assert.equal(punctuation.filter((f) => f.key === 'style.period').length, 1);
+});
+
+test('style/en rules: "Save {count, plural, one {Delete item} other {Delete items}}" passes -- casing inside an ICU sub-pattern is not judged', () => {
+  const findings = findingsFor(DIRTY_BINDINGS, 'style/en/sentence-case-button');
+  assert.deepEqual(
+    findings.filter((f) => f.key === 'style.icuButton'),
+    [],
+  );
 });
