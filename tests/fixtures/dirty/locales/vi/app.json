@@ -15,5 +15,10 @@
   },
   "content": {
     "clean": "Đơn hàng của bạn đã được giao"
+  },
+  "term": {
+    "signOutForbidden": "Thoát khỏi tài khoản của bạn",
+    "signOutCanonical": "Đăng xuất khỏi hệ thống",
+    "signOutSubstringSafe": "Hệ thống sẽ thoátkhỏi tự động"
   }
 }

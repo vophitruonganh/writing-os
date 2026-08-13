@@ -11,5 +11,11 @@
   ],
   "componentMap": { "label": "length.*" },
   "budgets": { "label": 15 },
+  "glossary": {
+    "layers": [
+      "../../../knowledge/factory/glossary.jsonc",
+      "writing/glossary.jsonc"
+    ]
+  },
   "content": { "pack": "../../../knowledge/factory/content.jsonc" }
 }

@@ -1,0 +1,11 @@
+// Product layer for the "dirty" fixture's term rules. Mirrors the
+// newproduct fixture's override (forbid "Thoát" in favour of "Đăng xuất")
+// so the same glossary story is testable against corpus text that actually
+// violates it -- the newproduct fixture stays clean on purpose.
+[
+  {
+    "id": "sign-out",
+    "canonical": { "vi": "Đăng xuất" },
+    "forbidden": { "vi": ["Thoát"] }
+  }
+]

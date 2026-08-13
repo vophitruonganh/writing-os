@@ -22,5 +22,10 @@
     "placeholderWordOnly": "This is a placeholder for testing",
     "bannedPhrase": "Click here to continue",
     "clean": "Your order has shipped"
+  },
+  "term": {
+    "signOutCanonical": "Sign out",
+    "signOutCasing": "sign out now",
+    "forbiddenGuardEnglish": "Thoát is a Vietnamese word, not an English one"
   }
 }
