@@ -5,7 +5,7 @@ import { InputError } from './errors.ts';
 import { emit, makeEnvelope } from './envelope.ts';
 import { buildIndex } from './index/build.ts';
 import { queryTerm, querySimilar } from './index/query.ts';
-import { buildReport } from './index/report.ts';
+import { buildReport, DEFAULT_MAX_CLUSTER_SIZE } from './index/report.ts';
 import { renderMarkdown } from './index/markdown.ts';
 
 export type ParsedArgs = {
@@ -88,11 +88,19 @@ export async function main(argv: string[]): Promise<number> {
       if (!Number.isFinite(dfCutoff) || dfCutoff <= 0 || dfCutoff > 1) {
         throw new InputError('--df-cutoff must be a number in (0, 1]');
       }
+      const maxClusterSize =
+        typeof flags['max-cluster-size'] === 'string'
+          ? Number(flags['max-cluster-size'])
+          : DEFAULT_MAX_CLUSTER_SIZE;
+      if (!Number.isInteger(maxClusterSize) || maxClusterSize < 1) {
+        throw new InputError('--max-cluster-size must be an integer >= 1');
+      }
       const { envelope, model } = buildReport(
         requireString(flags, 'db'),
         requireString(flags, 'bindings'),
         threshold,
         dfCutoff,
+        maxClusterSize,
       );
       if (flags.format === 'md') {
         process.stdout.write(renderMarkdown(model));

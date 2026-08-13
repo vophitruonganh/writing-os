@@ -32,6 +32,26 @@ export function renderMarkdown(model: ReportModel): string {
   }
   lines.push('');
 
+  lines.push('## Clusters too large to ratify');
+  lines.push('');
+  if (model.oversizedClusters.length === 0) {
+    lines.push('None found.');
+  } else {
+    lines.push('| Locale | Strings | Distinct texts | Example |');
+    lines.push('| --- | --- | --- | --- |');
+    for (const cluster of model.oversizedClusters) {
+      const example = cluster.sample[0]?.text ?? '';
+      lines.push(
+        `| ${cluster.locale} | ${cluster.size} | ${cluster.distinctTexts} | ${escapeCell(example)} |`,
+      );
+    }
+    lines.push('');
+    lines.push(
+      'These grew by chaining: A resembles B and B resembles C, but A and C may not resemble each other. Nothing was dropped, and the full key list is in the JSON report. Split them by hand, or re-run with a higher --threshold to break the chains.',
+    );
+  }
+  lines.push('');
+
   lines.push('## Keys missing a locale');
   lines.push('');
   if (model.missingLocale.length === 0) {

@@ -50,6 +50,7 @@ test('the envelope carries one finding per reported item', () => {
   const { envelope, model } = buildReport(dbPath, BINDINGS, 0.6, 1);
   const expected =
     model.nearDuplicates.length +
+    model.oversizedClusters.length +
     model.missingLocale.length +
     model.missingVariables.length +
     model.lengthOutliers.length;
@@ -61,4 +62,41 @@ test('two runs over the same database produce identical output', () => {
   const a = buildReport(dbPath, BINDINGS, 0.6, 1);
   const b = buildReport(dbPath, BINDINGS, 0.6, 1);
   assert.equal(JSON.stringify(a.model), JSON.stringify(b.model));
+});
+
+test('the default cluster cap leaves the fixture clusters in the main table', () => {
+  const { model } = buildReport(dbPath, BINDINGS, 0.6, 1);
+  assert.deepEqual(model.oversizedClusters, []);
+  assert.ok(model.nearDuplicates.length > 0);
+});
+
+test('a cluster above the cap moves out of the main table without being dropped', () => {
+  const capped = buildReport(dbPath, BINDINGS, 0.6, 1, 1);
+  const uncapped = buildReport(dbPath, BINDINGS, 0.6, 1, 8);
+  assert.equal(capped.model.nearDuplicates.length, 0);
+  assert.equal(capped.model.oversizedClusters.length, uncapped.model.nearDuplicates.length);
+  assert.ok(capped.model.oversizedClusters.every((c) => c.size === 2));
+});
+
+test('an oversized cluster keeps every key sorted plus a bounded sample', () => {
+  const { model } = buildReport(dbPath, BINDINGS, 0.6, 1, 1);
+  const cluster = model.oversizedClusters.find((c) => c.locale === 'en');
+  assert.ok(cluster);
+  assert.deepEqual(cluster.keys, ['errors.timeout', 'errors.timeoutRetry']);
+  assert.equal(cluster.distinctTexts, 2);
+  assert.ok(cluster.sample.length <= 3);
+  assert.ok(cluster.sample.length > 0);
+});
+
+test('oversized clusters get their own finding rule and vacate the near-duplicate rule', () => {
+  const { envelope } = buildReport(dbPath, BINDINGS, 0.6, 1, 1);
+  const rules = envelope.findings.map((f) => f.rule);
+  assert.ok(rules.includes('corpus/oversized-cluster'));
+  assert.ok(!rules.includes('corpus/near-duplicate'));
+});
+
+test('rejects a cluster cap that is not a positive integer', () => {
+  for (const bad of [0, -1, 2.5, Number.NaN]) {
+    assert.throws(() => buildReport(dbPath, BINDINGS, 0.6, 1, bad), /max cluster size/);
+  }
 });
