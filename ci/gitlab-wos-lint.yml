@@ -1,0 +1,48 @@
+# GitLab CI template for `wos lint`.
+#
+# Product repos include this file from their own .gitlab-ci.yml:
+#
+#   include:
+#     - project: "your-group/writing-os"
+#       ref: main
+#       file: "/ci/gitlab-wos-lint.yml"
+#
+# The job only runs on merge requests whose diff touches the i18n corpus or
+# the project store under writing/ -- spec section 3 names CI as the one
+# enforcement point that cannot be switched off locally, so every MR that
+# changes copy runs this job, and MRs that do not touch copy never pay for
+# it. It only fails the pipeline on error-severity findings that survive
+# the baseline: new rules enter at warn (spec invariant 8), so a corpus with
+# only warn findings still exits 0.
+#
+# The --baseline flag is added automatically once a baseline file exists,
+# so this one template serves both a clean new product (no baseline file,
+# gate at error immediately) and a brownfield rollout (Phase E, baseline
+# narrows over time) without anyone hand-editing the job per product.
+
+wos-lint:
+  stage: test
+  image: node:24
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "locales/**/*"
+        - "writing/**/*"
+  before_script:
+    - npm ci
+  script:
+    - |
+      if [ -f writing/lint-baseline.json ]; then
+        BASELINE_FLAG="--baseline writing/lint-baseline.json"
+      else
+        BASELINE_FLAG=""
+      fi
+      npx wos lint --bindings writing/bindings.jsonc $BASELINE_FLAG > wos-lint-report.json
+      STATUS=$?
+      cat wos-lint-report.json
+      exit $STATUS
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - wos-lint-report.json
