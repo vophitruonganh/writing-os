@@ -102,6 +102,7 @@ function makeBindings(root: string, pack: string | null): Bindings {
     soul: null,
     toneMatrix: null,
     evidenceRefPatterns: [],
+    keyNaming: null,
     root,
   };
 }

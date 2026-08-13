@@ -1,0 +1,1 @@
+{ "product": "x", "locales": ["en"], "i18n": [{ "path": "a", "format": "flat-json" }], "keyNaming": { "pattern": "<slug>" } }

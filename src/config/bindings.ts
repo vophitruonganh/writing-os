@@ -32,6 +32,14 @@ export type ContentSection = { pack: string | null };
 // rules it is about to run.
 export type LintSection = { severity: Record<string, Severity> };
 
+// Spec §7's `key_naming`: the convention a proposed i18n key must follow
+// (src/delivery/keys.ts), so every writer and agent invents the same shape
+// instead of each picking its own. `null` means "not configured yet" --
+// same absent-until-ratified contract as `soul`/`toneMatrix` above -- and
+// `wos key check` refuses to run against a product that has not set this,
+// rather than silently accepting anything.
+export type KeyNaming = { pattern: string; slugMaxWords: number };
+
 export type Bindings = {
   product: string;
   locales: string[];
@@ -56,6 +64,7 @@ export type Bindings = {
   // system a product uses is exactly the kind of domain-specific fact
   // bindings.jsonc exists to carry instead of src/.
   evidenceRefPatterns: string[];
+  keyNaming: KeyNaming | null;
   root: string;
 };
 
@@ -107,6 +116,7 @@ export function loadBindings(path: string): Bindings {
     soul: asOptionalPath(parsed.soul, path, 'soul'),
     toneMatrix: asOptionalPath(parsed.toneMatrix, path, 'toneMatrix'),
     evidenceRefPatterns: asStringArray(parsed.evidenceRefPatterns, path, 'evidenceRefPatterns'),
+    keyNaming: asKeyNaming(parsed.keyNaming, path),
     root: dirname(dirname(path)),
   };
 }
@@ -203,6 +213,22 @@ function asContentSection(value: unknown, path: string): ContentSection {
     throw new InputError(`${path}: content.pack must be a non-empty string`);
   }
   return { pack };
+}
+
+function asKeyNaming(value: unknown, path: string): KeyNaming | null {
+  if (value === undefined || value === null) return null;
+  if (!isPlainObject(value)) {
+    throw new InputError(`${path}: keyNaming must be an object`);
+  }
+  const pattern = value.pattern;
+  if (typeof pattern !== 'string' || pattern.length === 0) {
+    throw new InputError(`${path}: keyNaming.pattern must be a non-empty string`);
+  }
+  const slugMaxWords = value.slugMaxWords;
+  if (typeof slugMaxWords !== 'number' || !Number.isInteger(slugMaxWords) || slugMaxWords <= 0) {
+    throw new InputError(`${path}: keyNaming.slugMaxWords must be a positive integer`);
+  }
+  return { pattern, slugMaxWords };
 }
 
 function asStringArray(value: unknown, path: string, field: string): string[] {

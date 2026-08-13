@@ -76,3 +76,20 @@ test('rejects a content.pack that is not a string', () => {
     /content\.pack must be a non-empty string/,
   );
 });
+
+test('keyNaming is null when the product has not configured it', () => {
+  const b = loadBindings(FIXTURE);
+  assert.equal(b.keyNaming, null);
+});
+
+test('loads a keyNaming pattern and slugMaxWords', () => {
+  const b = loadBindings('tests/fixtures/delivery/writing/bindings.jsonc');
+  assert.deepEqual(b.keyNaming, { pattern: '<domain>.<component>.<slug>', slugMaxWords: 4 });
+});
+
+test('rejects a keyNaming missing slugMaxWords', () => {
+  assert.throws(
+    () => loadBindings('tests/fixtures/bad-bindings-keynaming.jsonc'),
+    /keyNaming\.slugMaxWords must be a positive integer/,
+  );
+});

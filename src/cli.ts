@@ -18,6 +18,7 @@ import { runStart, runStatus } from './delivery/run.ts';
 import { submitCandidates, submitCurator } from './delivery/submit.ts';
 import { checkBudget } from './delivery/budget.ts';
 import { validateDelivery } from './delivery/verdict.ts';
+import { checkKey } from './delivery/keys.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -83,6 +84,7 @@ export async function main(argv: string[]): Promise<number> {
             'run submit',
             'budget check',
             'delivery validate',
+            'key check',
           ],
         }),
       );
@@ -326,6 +328,26 @@ export async function main(argv: string[]): Promise<number> {
       // QUALIFIED is 0, both reject verdicts are 1 -- never 2, since a
       // rejected run is a valid outcome of valid input, not invalid input.
       return record.verdict === 'QUALIFIED' ? 0 : 1;
+    }
+    if (command === 'key check') {
+      const bindings = loadBindings(requireString(flags, 'bindings'));
+      const key = requireString(flags, 'key');
+      const text = flags.text === undefined ? undefined : requireString(flags, 'text');
+      const indexPath = flags.index === undefined ? undefined : requireString(flags, 'index');
+      let threshold: number | undefined;
+      if (typeof flags.threshold === 'string') {
+        threshold = Number(flags.threshold);
+        if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {
+          throw new InputError('--threshold must be a number in (0, 1]');
+        }
+      }
+      const { result, findings } = checkKey({ bindings, key, text, indexPath, threshold });
+      emit(makeEnvelope('key check', findings, { result }));
+      // Only pattern/slug violations gate the exit code, same as `wos
+      // lint`'s severity split: a near-duplicate is a `warn` a writer can
+      // weigh and override, not a hard block on proposing the key.
+      const errorCount = findings.filter((f) => f.severity === 'error').length;
+      return errorCount > 0 ? 1 : 0;
     }
     throw new InputError(`unknown command: ${command}`);
   } catch (error) {

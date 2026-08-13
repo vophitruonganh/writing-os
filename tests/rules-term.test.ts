@@ -98,6 +98,7 @@ function makeBindings(): Bindings {
     soul: null,
     toneMatrix: null,
     evidenceRefPatterns: [],
+    keyNaming: null,
     root: '.',
   };
 }

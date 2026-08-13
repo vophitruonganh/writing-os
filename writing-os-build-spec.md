@@ -182,6 +182,7 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos lint --run <id> --brief <f>` | Chạy linter engine trên candidates đã nộp của một run (loại `i18n/missing-locale` — key theo-locale của candidate không mang nghĩa "cùng nội dung khác locale" mà rule đó giả định); ghi `lint/<n>.json` qua `writeOwned`, `n` đếm từ số file đã có trong `lint/` | D |
 | `wos budget check --run <id> --brief <f> --contract <f>` | Tính truncation cho candidates đã nộp so với budget hiệu lực (nhỏ hơn giữa `contract.length_budget.chars_max` và `bindings.budgets[component_type]`), đếm code point trên text đã NFC; ghi `budget.json` qua `writeOwned`; từ chối ghi nếu run chưa có candidate nào | D |
 | `wos delivery validate --run <id> --bindings <f> --brief <f> --contract <f>` | Emit verdict từ artefact trong run directory | D |
+| `wos key check --bindings <f> --key <k> [--text <t>] [--index <f>]` | Validate key đề xuất theo `bindings.keyNaming.pattern`/`slugMaxWords`; nếu có `--text` và `--index` trỏ tới index đã build, báo string gần trùng đã tồn tại (dùng lại similarity code Phase A) để writer tái dùng key thay vì thêm từ đồng nghĩa. Không có `--index` thì phần similarity báo "unavailable", không throw | D |
 
 Lưu ý `wos delivery validate` nhận **run id**, không nhận file JSON do agent nộp. Đây là hệ quả
 trực tiếp của nguyên tắc 1.
@@ -535,16 +536,19 @@ Wrapper mỏng trên kernel + corpus index, cho surface ngoài Claude Code. Tool
     "cta": "*.cta.*"
   },
   "budgets": { "button": 25, "toast": 90 },
-  "key_naming": {
+  "keyNaming": {
     "pattern": "<domain>.<component>.<slug>",
-    "slug_max_words": 4
+    "slugMaxWords": 4
   },
   "evidence_ref_patterns": ["^ticket-\\d+$", "^writing/evidence/.+\\.md$"]
 }
 ```
 
-`key_naming` là mục v1 thiếu: Phase D cần sinh key i18n mới, phải có quy ước đặt tên +
-kiểm trùng, nếu không mỗi agent đặt một kiểu.
+`key_naming` (field thực tế trong `bindings.jsonc` là `keyNaming`, cùng camelCase với
+`componentMap`/`evidenceRefPatterns` đã build ở Phase A/B — ví dụ trên giữ nguyên phần chưa
+build để không lẫn với những gì Phase D thực sự đọc) là mục v1 thiếu: Phase D cần sinh key
+i18n mới, phải có quy ước đặt tên + kiểm trùng, nếu không mỗi agent đặt một kiểu. `wos key
+check` (§4.2) đọc `keyNaming.pattern`/`keyNaming.slugMaxWords`; `null` khi chưa cấu hình.
 
 Inheritance khi compile glossary: xung đột resolve theo thứ tự product > domain pack >
 studio > factory, và ghi lại nguồn của từng entry (cho `/copy-why`).

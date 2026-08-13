@@ -9,5 +9,9 @@
     "error-message": "errors.*"
   },
   "budgets": { "error-message": 160 },
-  "evidenceRefPatterns": ["^ticket-\\d+$"]
+  "evidenceRefPatterns": ["^ticket-\\d+$"],
+  "keyNaming": {
+    "pattern": "<domain>.<component>.<slug>",
+    "slugMaxWords": 4
+  }
 }
