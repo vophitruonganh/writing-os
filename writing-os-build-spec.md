@@ -130,10 +130,14 @@ tuần đầu. Cổng chặn phải ở nơi không tắt được, tức là CI
 
 ### 4.1 Yêu cầu kỹ thuật
 
-- TypeScript strict, build bằng tsup, **zero runtime dependencies**
+- TypeScript strict, build bằng `tsc`, **zero runtime dependencies**
 - Không network, không model call, không đọc env ngoài `--flags` và stdin
 - Output: JSON envelope thống nhất `{ command, verdict, findings[], meta }`
-- Exit codes: `0` pass · `1` fail có findings · `2` invalid input/schema
+- Exit codes: `0` pass · `1` fail có findings · `2` invalid input/schema.
+  **Lệnh thông tin không bao giờ exit `1`.** `wos index *` là công cụ đọc, findings của nó
+  là dữ liệu chứ không phải thất bại; exit `1` dành riêng cho lệnh cổng (`lint`,
+  `* validate`) từ Phase B trở đi. Trộn hai loại vào chung một quy ước exit code sẽ
+  khiến CI không phân biệt được "có thứ đáng xem" với "phải chặn merge".
 - Mọi lint rule có id ổn định dạng `term/forbidden-synonym`, `i18n/missing-variable`
 - Mọi finding có `severity: "error" | "warn"`, đọc từ config, không hardcode
 - Node ≥ 24 (dùng `node:sqlite` built-in cho corpus index). **Phải xác nhận GitLab runner
@@ -153,6 +157,7 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos index query` | Query index: term frequency, cluster, drift | A |
 | `wos index query --similar <text>` | Tìm string đã tồn tại gần giống — chống tạo trùng | A |
 | `wos index report` | Báo cáo inconsistency để human ratify | A |
+| `wos index report --max-cluster-size` | Chặn cụm gần trùng phình quá ngưỡng ratify được (mặc định 8) | A |
 | `wos glossary compile` | Compile chuỗi inheritance thành glossary phẳng đã resolve, kèm provenance | B |
 | `wos lint <files\|dir>` | Chạy toàn bộ linters trên strings/i18n files | B |
 | `wos lint --baseline <f>` | Chỉ report vi phạm mới so với baseline | B |
@@ -292,6 +297,28 @@ nên không thể dùng baseline để giấu thay đổi.
 
 Lệnh có sẵn từ Phase B nhưng **sản phẩm mới không dùng** (corpus sạch, gate ở `error` ngay).
 Baseline chỉ bật khi rollout sang sản phẩm cũ ở Phase E.
+
+### 4.7 Bất biến rút ra khi build Phase A
+
+Bốn thứ dưới đây không suy ra được từ thiết kế trên giấy, chỉ lộ ra khi code chạy thật.
+Mọi phase sau phải giữ, và mỗi cái đã có test chặn.
+
+**Text lưu vào index phải chuẩn hoá NFC, và `char_len` đếm code point.** Tokenizer chuẩn hoá
+NFC; nếu cột text không chuẩn hoá thì cùng một chuỗi tiếng Việt đo ra 25 hay 29 ký tự tuỳ dạng
+chuẩn hoá của file nguồn — đủ để lật kết quả over-budget. Công cụ export i18n thật có thay đổi
+dạng chuẩn hoá, nên đây không phải giả định lý thuyết.
+
+**DDL nằm trong cùng transaction với insert.** `DROP TABLE` ngoài transaction commit ngay, nên
+một lần build hỏng giữa chừng xoá sạch index đang chạy được thay vì để nguyên bản cũ.
+
+**`component_type` resolve theo độ cụ thể của pattern, không theo tên component.** Trước đó
+pattern bắt-tất-cả có tên sắp xếp sớm hơn sẽ thắng pattern khớp chính xác, dẫn tới tra nhầm
+budget mà không báo lỗi.
+
+**Gom cụm gần trùng lan truyền bắc cầu.** A giống B, B giống C thì A và C vào chung cụm dù
+không giống nhau. Đo trên 10.050 chuỗi tổng hợp: recall cặp gần trùng 50/50 nhưng cụm lớn nhất
+75 phần tử — đúng thuật toán, vô dụng với người ratify. `--max-cluster-size` tách cụm quá lớn
+sang mục riêng, không vứt, kèm hướng dẫn nâng `--threshold` để cắt chuỗi bắc cầu.
 
 ---
 
@@ -587,6 +614,10 @@ vẫn xanh dù baseline còn hàng nghìn dòng.
   theo buổi. Nếu không, mọi phase sau đứng trên glossary chưa chốt.
 - **`style/vi/no-word-by-word` là rule rủi ro nhất.** Bắt buộc `warn`, phải đo false positive
   trên corpus thật trước khi cân nhắc `error`. Rule này sai một lần là mất niềm tin của team viết.
+- **Gom cụm gần trùng chỉ bắt được cách diễn đạt lại, không bắt được từ đồng nghĩa.**
+  `Sign out` và `Log out` chỉ đạt điểm tương đồng 0.33 nên không bao giờ vào chung cụm. Đây là
+  giới hạn cố hữu của so sánh trên tập token, và chính là lý do Phase B cần glossary do người
+  ratify chứ không thể suy hết từ corpus.
 - **Node 24 trên GitLab runner chưa xác nhận.** `node:sqlite` cần Node 24. Phải kiểm trước
   khi bắt đầu Phase A; nếu runner cũ hơn, đổi index sang format tự quản lý hoặc nâng runner.
 - **Hooks/marketplace spec của Claude Code còn tiến hóa** — mỗi phase chạm plugin phải đối
