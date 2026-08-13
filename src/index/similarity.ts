@@ -1,4 +1,13 @@
+import { InputError } from '../errors.ts';
+
 export type SimilarityDoc = { id: number; tokens: string[] };
+
+// Absolute cap on how many documents a single token's postings list may
+// span before candidatePairs skips it. The fractional dfCutoff alone does
+// not bound the pass on large corpora: a token present in even a fixed
+// fraction of documents still emits O(N^2) pairs as N grows, so this caps
+// the worst case regardless of corpus size.
+const ABSOLUTE_MAX_DF = 300;
 
 export function jaccard(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 && b.size === 0) return 1;
@@ -9,7 +18,14 @@ export function jaccard(a: Set<string>, b: Set<string>): number {
   return union === 0 ? 0 : intersection / union;
 }
 
+function assertUnitFraction(value: number, name: string): void {
+  if (!Number.isFinite(value) || value <= 0 || value > 1) {
+    throw new InputError(`${name} must be a finite number in (0, 1], got ${value}`);
+  }
+}
+
 export function candidatePairs(docs: SimilarityDoc[], dfCutoff: number): [number, number][] {
+  assertUnitFraction(dfCutoff, 'dfCutoff');
   const postings = new Map<string, number[]>();
   for (const doc of docs) {
     for (const token of new Set(doc.tokens)) {
@@ -18,8 +34,7 @@ export function candidatePairs(docs: SimilarityDoc[], dfCutoff: number): [number
       else list.push(doc.id);
     }
   }
-  const maxDf = Math.max(1, Math.ceil(docs.length * dfCutoff));
-  const seen = new Set<string>();
+  const maxDf = Math.min(Math.max(1, Math.ceil(docs.length * dfCutoff)), ABSOLUTE_MAX_DF);
   const pairs: [number, number][] = [];
   for (const token of [...postings.keys()].sort()) {
     const ids = postings.get(token)!;
@@ -27,15 +42,24 @@ export function candidatePairs(docs: SimilarityDoc[], dfCutoff: number): [number
     const sorted = [...ids].sort((x, y) => x - y);
     for (let i = 0; i < sorted.length; i++) {
       for (let j = i + 1; j < sorted.length; j++) {
-        const key = `${sorted[i]}:${sorted[j]}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
         pairs.push([sorted[i]!, sorted[j]!]);
       }
     }
   }
   pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
-  return pairs;
+
+  // Postings for a given pair of ids can come from more than one token, so
+  // dedupe by scanning the sorted array once instead of interning a
+  // "id:id" string per pair (which retained one Set entry per pair and
+  // dominated memory on large corpora).
+  const deduped: [number, number][] = [];
+  for (let i = 0; i < pairs.length; i++) {
+    const [a, b] = pairs[i]!;
+    const prev = deduped[deduped.length - 1];
+    if (prev !== undefined && prev[0] === a && prev[1] === b) continue;
+    deduped.push([a, b]);
+  }
+  return deduped;
 }
 
 export function clusterDocs(
@@ -43,6 +67,9 @@ export function clusterDocs(
   threshold: number,
   dfCutoff: number,
 ): number[][] {
+  if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
+    throw new InputError(`threshold must be a finite number in [0, 1], got ${threshold}`);
+  }
   const sets = new Map<number, Set<string>>();
   for (const doc of docs) sets.set(doc.id, new Set(doc.tokens));
 

@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { InputError } from '../errors.ts';
 
 export const DDL = `
 DROP TABLE IF EXISTS strings;
@@ -46,8 +47,34 @@ export function resolveComponentType(
   componentMap: Record<string, string>,
   key: string,
 ): string | null {
-  for (const name of Object.keys(componentMap).sort()) {
-    if (keyMatchesGlob(componentMap[name]!, key)) return name;
+  const matches = Object.keys(componentMap)
+    .filter((name) => keyMatchesGlob(componentMap[name]!, key))
+    .sort();
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0]!;
+
+  // Rank by specificity: fewest wildcards first, then longest literal
+  // (non-wildcard) text, so an exact or near-exact pattern always beats a
+  // catch-all regardless of which component name sorts first.
+  const specificity = (name: string): [number, number] => {
+    const pattern = componentMap[name]!;
+    const wildcards = (pattern.match(/\*/g) ?? []).length;
+    const literalLength = pattern.replace(/\*/g, '').length;
+    return [wildcards, -literalLength];
+  };
+  const ranked = [...matches].sort((x, y) => {
+    const [xWildcards, xNegLiteral] = specificity(x);
+    const [yWildcards, yNegLiteral] = specificity(y);
+    return xWildcards - yWildcards || xNegLiteral - yNegLiteral;
+  });
+  const [best, runnerUp] = ranked;
+  if (
+    runnerUp !== undefined &&
+    specificity(best!).toString() === specificity(runnerUp).toString()
+  ) {
+    throw new InputError(
+      `ambiguous componentMap: "${key}" matches both "${best}" and "${runnerUp}" with equal specificity`,
+    );
   }
-  return null;
+  return best!;
 }

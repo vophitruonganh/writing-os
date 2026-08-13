@@ -31,3 +31,17 @@ test("returns an empty array for punctuation-only input", () => {
 test("tokenSet deduplicates", () => {
   assert.deepEqual([...tokenSet("go go go")], ["go"]);
 });
+
+test("keeps a hyphenated placeholder name intact instead of shredding it into words", () => {
+  assert.deepEqual(tokenize("hi {user-name}"), ["hi", "{user-name}"]);
+});
+
+test("extracts the variable name from an ICU plural placeholder", () => {
+  assert.deepEqual(tokenize("{count, plural, one {# item}}"), ["{count}"]);
+});
+
+test("distinguishes placeholders that differ only by case", () => {
+  assert.notDeepEqual(tokenize("{Count}"), tokenize("{count}"));
+  assert.deepEqual(tokenize("{Count}"), ["{Count}"]);
+  assert.deepEqual(tokenize("{count}"), ["{count}"]);
+});

@@ -55,3 +55,37 @@ test('clusterDocs returns no clusters when nothing meets the threshold', () => {
   ];
   assert.deepEqual(clusterDocs(docs, 0.6, 1), []);
 });
+
+test('candidatePairs rejects a non-finite dfCutoff instead of silently disabling the cutoff', () => {
+  const docs = [
+    { id: 1, tokens: ['a'] },
+    { id: 2, tokens: ['a'] },
+  ];
+  assert.throws(() => candidatePairs(docs, NaN), /dfCutoff/);
+});
+
+test('candidatePairs rejects a dfCutoff outside (0, 1]', () => {
+  const docs = [{ id: 1, tokens: ['a'] }];
+  assert.throws(() => candidatePairs(docs, 0), /dfCutoff/);
+  assert.throws(() => candidatePairs(docs, -1), /dfCutoff/);
+  assert.throws(() => candidatePairs(docs, 1.5), /dfCutoff/);
+});
+
+test('clusterDocs rejects a threshold outside [0, 1]', () => {
+  const docs = [
+    { id: 1, tokens: ['a'] },
+    { id: 2, tokens: ['a'] },
+  ];
+  assert.throws(() => clusterDocs(docs, -0.1, 1), /threshold/);
+  assert.throws(() => clusterDocs(docs, 1.1, 1), /threshold/);
+  assert.throws(() => clusterDocs(docs, NaN, 1), /threshold/);
+});
+
+test('candidatePairs caps document frequency at an absolute ceiling regardless of corpus size', () => {
+  // A token present in every document stays over any dfCutoff-derived
+  // maxDf once the corpus is large enough, so this asserts the pass does
+  // not degrade into emitting O(N^2) pairs for a token that common.
+  const n = 700;
+  const docs = Array.from({ length: n }, (_, i) => ({ id: i + 1, tokens: ['common'] }));
+  assert.deepEqual(candidatePairs(docs, 1), []);
+});

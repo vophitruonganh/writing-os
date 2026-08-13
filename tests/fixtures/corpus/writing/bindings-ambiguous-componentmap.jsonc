@@ -1,0 +1,16 @@
+{
+  // Two componentMap patterns that match "cart.cta.checkout" with equal
+  // specificity (one wildcard each, nine literal characters each) — used to
+  // force resolveComponentType to throw mid-build so build.test.ts can
+  // assert the transaction is rolled back rather than partially committed.
+  "product": "fixture-product",
+  "locales": ["en", "vi"],
+  "i18n": [
+    { "path": "locales/{locale}/*.json", "format": "nested-json" }
+  ],
+  "componentMap": {
+    "componentA": "cart.cta.*",
+    "componentB": "*.checkout"
+  },
+  "budgets": { "button": 25, "cta": 25, "toast": 90 }
+}
