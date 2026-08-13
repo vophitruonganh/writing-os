@@ -374,7 +374,8 @@ plugin/
 ├── .claude-plugin/
 │   └── plugin.json              # CHỈ file này ở đây — gotcha số 1
 ├── commands/
-│   └── copy-learn.md            # copy-generate/audit/why: Phase D trở đi
+│   ├── copy-generate.md         # Phase D — orchestrates mục 8 end to end
+│   └── copy-learn.md            # copy-audit/copy-why: chờ memory ledger, chưa phase nào build
 ├── agents/
 │   ├── copy-writer.md
 │   └── copy-curator.md
@@ -395,11 +396,12 @@ marketplace/
     └── marketplace.json
 ```
 
-Cây trên là **trạng thái thật sau Phase C**, không phải dự định. Bốn chỗ lệch so với bản
-phác v1 đều có lý do: ba command còn lại thuộc Phase D vì chúng cần contract và run
-directory; `domain-<pack>` chưa có pack domain nào để đóng gói; `dialog.md` đổi tên thành
-`confirmation-dialog.md` cho khớp component type trong `componentMap`; và `scripts/` vốn bị
-sót dù gotcha 4 đã giả định nó tồn tại.
+Cây trên là **trạng thái thật sau Phase D**, không phải dự định. Các chỗ lệch so với bản
+phác v1 đều có lý do: `copy-audit.md`/`copy-why.md` còn thiếu vì cả hai đọc `memory.jsonl`
+(mục 7.1) mà chưa phase nào ghi vào đó — hoãn có chủ đích, không phải bị bỏ sót; `domain-<pack>`
+chưa có pack domain nào để đóng gói; `dialog.md` đổi tên thành `confirmation-dialog.md` cho
+khớp component type trong `componentMap`; và `scripts/` vốn bị sót dù gotcha 4 đã giả định nó
+tồn tại.
 
 **Gotchas đã xác nhận từ docs (không được quên):**
 
@@ -572,7 +574,7 @@ raw request
   → wos run start                    # kernel mở run directory, giữ vòng đời
   → copy-brief.json  →  wos brief validate
                                      # evidence_refs không resolve → BLOCKED_BY_EVIDENCE
-  → wos context --run <id>           # packet có scope: glossary + soul + patterns + memory
+  → wos context --component-type <t> --surface <s>   # scope lấy từ brief, không phải run id
   → copy-contract.json  →  wos contract validate
   → @copy-writer  →  wos run submit --candidates    # mỗi locale viết độc lập
   → wos lint --run <id>              # kernel ghi lint/<n>.json; fail → repair TẤT CẢ finding
@@ -580,7 +582,7 @@ raw request
   → @copy-curator  →  wos run submit --curator
   → wos delivery validate <id>       # kernel emit verdict CHỈ từ artefact nó sở hữu
   → QUALIFIED → ghi i18n files → hook cảnh báo → MR → CI chặn
-  → learning receipt vào memory.jsonl
+  → learning receipt vào memory.jsonl   # hoãn: chưa phase nào ghi vào ledger này (mục 7.1)
 ```
 
 ---
@@ -630,9 +632,10 @@ finding đọc được. Sản phẩm cũ chưa bị gate.
 
 ### Phase D — Contract + verdict + `/copy-generate`
 
-Bây giờ mới xây schema, vì đã có brief thật từ Phase C để thiết kế quanh.
+Bây giờ mới xây validator, vì đã có brief thật từ Phase C để thiết kế quanh.
 
-- 3 JSON Schema + `wos brief|contract validate`
+- 3 validator viết tay trong `src/delivery/` (không phải JSON Schema — xem mục 4.4) +
+  `wos brief|contract validate`
 - Run directory (mục 4.5): `wos run start|submit|status`, `wos budget check`
 - `wos delivery validate <run-id>` — verdict chỉ từ artefact kernel sở hữu
 - Command `copy-generate.md` orchestrate flow mục 8, repair loop cap 3, sửa tất cả finding mỗi vòng

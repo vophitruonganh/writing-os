@@ -8,11 +8,11 @@
 
 ## Current state
 
-Phases A through C are complete: `wos index build | query | report`, `wos glossary compile`, five lint rule families plus `wos lint --baseline`, `wos context`, `wos lint --file`, and the full Claude Code plugin (two agents, three skills, a `PostToolUse` hook, `/copy-learn`). The plugin's structure gate (`tests/plugin-structure.test.ts`) pins the exact agent/skill/command sets, not just their shape, so deleting a component fails the suite instead of shrinking the plugin silently. 266 tests, lint clean.
+Phases A through D are complete: `wos index build | query | report`, `wos glossary compile`, the lint rule families plus `wos lint --baseline`, `wos context`, `wos lint --file`, the hand-written brief/contract validators (`wos brief|contract validate`), the kernel-owned run directory (`wos run start|status|submit`) with tamper-evident manifest, `wos lint --run` and `wos budget check` writing evidence into that run, `wos delivery validate` emitting the `QUALIFIED` / `DRAFT_WITH_CONCERNS` / `BLOCKED_BY_EVIDENCE` verdict from kernel-written artefacts only (spec §4.5), `wos key check`, and the full Claude Code plugin (two agents, three skills, a `PostToolUse` hook, `/copy-learn`, `/copy-generate`). The plugin's structure gate (`tests/plugin-structure.test.ts`) pins the exact agent/skill/command sets, not just their shape, so deleting a component fails the suite instead of shrinking the plugin silently. 346 tests, lint clean.
 
-None of this is closed against the spec's real Definition of Done, which requires proof on a **real** product corpus and a real second machine. That needs a pilot repo path, which nobody has supplied yet. Everything proven so far is proven on a 21-string fixture.
+None of this is closed against the spec's real Definition of Done, which requires proof on a **real** product corpus, a real second machine, and one real request that actually goes brief → `QUALIFIED` → MR. That needs a pilot repo path, which nobody has supplied yet. Everything proven so far — including the forged-run fixtures the verdict rejects — is proven on fixtures, not a real product.
 
-Phases D through F have not started. Phase D adds the brief/contract/verdict schema, the run directory (`wos run start|submit|status`), and `/copy-generate`. Phase E turns the gate on for old products via `wos baseline write` and a ratchet. Phase F is cross-product drift plus the optional MCP server.
+Phases E and F have not started. Phase E turns the gate on for old products via `wos baseline write` and a ratchet. Phase F is cross-product drift plus the optional MCP server. `/copy-audit` and `/copy-why` also remain unbuilt: both would read a decision ledger (`writing/memory.jsonl`) that no phase has populated yet, so they were deferred out of Phase D rather than built against nothing.
 
 ## Commands
 
