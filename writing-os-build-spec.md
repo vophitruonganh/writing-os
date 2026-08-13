@@ -345,24 +345,32 @@ plugin/
 ├── .claude-plugin/
 │   └── plugin.json              # CHỈ file này ở đây — gotcha số 1
 ├── commands/
-│   ├── copy-learn.md
-│   ├── copy-generate.md
-│   ├── copy-audit.md
-│   └── copy-why.md
+│   └── copy-learn.md            # copy-generate/audit/why: Phase D trở đi
 ├── agents/
 │   ├── copy-writer.md
 │   └── copy-curator.md
 ├── skills/
 │   ├── copy-patterns/
 │   │   ├── SKILL.md
-│   │   └── references/          # error.md, empty-state.md, cta.md, dialog.md...
+│   │   └── references/          # error.md, empty-state.md, cta.md, confirmation-dialog.md
 │   ├── style-vi/SKILL.md
-│   ├── style-en/SKILL.md
-│   └── domain-<pack>/SKILL.md
+│   └── style-en/SKILL.md        # domain-<pack>/SKILL.md: chưa có pack nào để đóng gói
 ├── hooks/
 │   └── hooks.json
+├── scripts/
+│   └── lint-if-i18n.sh          # gotcha 4 giả định thư mục này tồn tại
 └── README.md
+
+marketplace/
+└── .claude-plugin/
+    └── marketplace.json
 ```
+
+Cây trên là **trạng thái thật sau Phase C**, không phải dự định. Bốn chỗ lệch so với bản
+phác v1 đều có lý do: ba command còn lại thuộc Phase D vì chúng cần contract và run
+directory; `domain-<pack>` chưa có pack domain nào để đóng gói; `dialog.md` đổi tên thành
+`confirmation-dialog.md` cho khớp component type trong `componentMap`; và `scripts/` vốn bị
+sót dù gotcha 4 đã giả định nó tồn tại.
 
 **Gotchas đã xác nhận từ docs (không được quên):**
 
@@ -375,8 +383,27 @@ plugin/
 5. Plugin agents không hỗ trợ `hooks`, `mcpServers`, `permissionMode` trong frontmatter
    (security). Dùng `disallowedTools`.
 
-*Mỗi phase chạm plugin phải đối chiếu https://code.claude.com/docs/en/plugins-reference trước
-khi implement — spec plugin/hooks còn tiến hóa.*
+**Hai gotcha bổ sung, phát hiện khi đối chiếu docs thật lúc build Phase C:**
+
+6. `plugin.json` và `marketplace.json` được Claude Code parse là **JSON nghiêm ngặt**, không
+   phải JSONC như quy ước §4.1 của kernel. Thêm một dòng `//` vào hai file này không ra lỗi
+   lint mà làm plugin không load được — im lặng, đúng kiểu gotcha 1. Có test chặn phản xạ
+   thêm comment vào đây.
+7. Nguồn plugin dạng đường dẫn tương đối trong `marketplace.json` phải bắt đầu bằng `./` và
+   không được đi ra ngoài marketplace root bằng `../`. Vì `plugin/` và `marketplace/` là hai
+   thư mục ngang hàng ở gốc repo, marketplace root là `marketplace/` chứ không phải gốc repo,
+   nên `../plugin` vừa sai schema vừa bị cấm. Dùng source `git-subdir` — cách docs khuyến
+   nghị khi marketplace và plugin ở chung một repo.
+
+**Đã đối chiếu ngày 2026-08-13** với https://code.claude.com/docs/en/plugins-reference và
+https://code.claude.com/docs/en/plugin-marketplaces: cả năm gotcha 1–5 còn nguyên giá trị,
+nguyên văn. Mỗi phase chạm plugin phải đối chiếu lại trước khi implement — spec plugin/hooks
+còn tiến hóa — và **ghi kết quả đối chiếu vào mục này**, không để nó nằm trong transcript của
+một lần chạy rồi mất.
+
+*URL trong `marketplace.json` hiện là placeholder (`gitlab.example.com/your-group/writing-os`)
+cho tới khi repo có remote GitLab self-hosted thật. Phải thay trước khi ai đó chạy
+`/plugin marketplace add`.*
 
 ### 5.2 Agents
 
