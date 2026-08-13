@@ -5,6 +5,8 @@ import { InputError } from './errors.ts';
 import { emit, makeEnvelope } from './envelope.ts';
 import { buildIndex } from './index/build.ts';
 import { queryTerm, querySimilar } from './index/query.ts';
+import { buildReport } from './index/report.ts';
+import { renderMarkdown } from './index/markdown.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -78,7 +80,26 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     if (command === 'index report') {
-      throw new InputError(`command not implemented: ${command}`);
+      const threshold = typeof flags.threshold === 'string' ? Number(flags.threshold) : 0.6;
+      const dfCutoff = typeof flags['df-cutoff'] === 'string' ? Number(flags['df-cutoff']) : 0.2;
+      if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {
+        throw new InputError('--threshold must be a number in (0, 1]');
+      }
+      if (!Number.isFinite(dfCutoff) || dfCutoff <= 0 || dfCutoff > 1) {
+        throw new InputError('--df-cutoff must be a number in (0, 1]');
+      }
+      const { envelope, model } = buildReport(
+        requireString(flags, 'db'),
+        requireString(flags, 'bindings'),
+        threshold,
+        dfCutoff,
+      );
+      if (flags.format === 'md') {
+        process.stdout.write(renderMarkdown(model));
+        return 0;
+      }
+      emit(envelope);
+      return 0;
     }
     throw new InputError(`unknown command: ${command}`);
   } catch (error) {
