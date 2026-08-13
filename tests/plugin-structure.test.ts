@@ -59,6 +59,18 @@ function topLevelKeys(block: string): string[] {
     .map((line) => line.split(':')[0]!.trim());
 }
 
+// Reads a single top-level frontmatter key's value on its own line, e.g.
+// `disallowedTools: Write, Edit` -> "Write, Edit". Only the key/value shapes
+// this repo's agent files actually use are supported -- no folding, no
+// nested structures -- for the same reason topLevelKeys() stays this
+// simple: pulling in a YAML parser to read two agent files would violate
+// the kernel's zero-runtime-deps rule for a convenience this repo doesn't
+// need.
+function topLevelValue(block: string, key: string): string | null {
+  const line = block.split('\n').find((l) => new RegExp(`^${key}:`).test(l));
+  return line ? line.slice(line.indexOf(':') + 1).trim() : null;
+}
+
 function agentFiles(): string[] {
   const dir = join(PLUGIN_ROOT, 'agents');
   if (!existsSync(dir)) return [];
@@ -153,6 +165,28 @@ test('no agent frontmatter contains hooks, mcpServers, or permissionMode', () =>
     }
   }
   assert.deepEqual(offenders, [], `forbidden frontmatter field present: ${offenders.join(', ')}`);
+});
+
+// Task 3 (spec §5.2): the writer/curator separation is mechanical, not a
+// matter of the curator's instructions being well-behaved. This assertion
+// is written to fail hard -- not vacuously -- because the file it checks
+// is exactly the deliverable Task 3 adds; a curator agent that exists but
+// forgot the tool restriction is worse than no curator agent, since it
+// would look separated while still being able to edit copy it is supposed
+// to judge independently.
+test('copy-curator.md declares disallowedTools including Write and Edit', () => {
+  const file = join(PLUGIN_ROOT, 'agents', 'copy-curator.md');
+  assert.ok(
+    existsSync(file),
+    `expected ${file} to exist -- the curator must be mechanically, not just instructionally, unable to edit copy`,
+  );
+  const block = frontmatterBlock(readFileSync(file, 'utf8'));
+  assert.ok(block, `${file} is missing YAML frontmatter`);
+  const value = topLevelValue(block!, 'disallowedTools');
+  assert.ok(value, `${file} frontmatter is missing disallowedTools`);
+  const tools = value!.split(',').map((t) => t.trim());
+  assert.ok(tools.includes('Write'), `${file} disallowedTools must include Write, got: ${value}`);
+  assert.ok(tools.includes('Edit'), `${file} disallowedTools must include Edit, got: ${value}`);
 });
 
 test('every script path in plugin/hooks/hooks.json starts with ${CLAUDE_PLUGIN_ROOT}', () => {
