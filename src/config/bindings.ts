@@ -6,7 +6,14 @@ import type { Severity } from '../lint/types.ts';
 
 export type I18nSource = { path: string; format: 'flat-json' | 'nested-json' };
 
-export type GlossarySection = { layers: string[] };
+// `componentTags` is the "explicit tag" half of context-packet scoping
+// (src/context/packet.ts): a term id listed here for a component type is in
+// scope for that component even if the corpus has not used it yet -- a term
+// coined for a component that has no strings written against it yet must
+// still reach the writer. Usage-based scoping alone can only ever lag the
+// corpus. Lives here rather than on the glossary term itself (glossary/
+// types.ts, glossary/compile.ts) because Task 1 does not touch either file.
+export type GlossarySection = { layers: string[]; componentTags: Record<string, string[]> };
 
 // A single content pack path (placeholder markers, banned phrases, style
 // groups -- see src/lint/types.ts's ContentPack), relative to `root`. Unlike
@@ -34,6 +41,14 @@ export type Bindings = {
   glossary: GlossarySection;
   lint: LintSection;
   content: ContentSection;
+  // Both relative to `root`, both optional, absent meaning "not written yet"
+  // rather than an error -- a product adopting the tool mid-flight must get
+  // a useful context packet (empty charter, null tone) before it has
+  // ratified a voice charter, the same way content.pack already tolerates
+  // "no pack configured" instead of forcing every product to have one on
+  // day one.
+  soul: string | null;
+  toneMatrix: string | null;
   root: string;
 };
 
@@ -82,8 +97,21 @@ export function loadBindings(path: string): Bindings {
     glossary: asGlossarySection(parsed.glossary, path),
     lint: asLintSection(parsed.lint, path),
     content: asContentSection(parsed.content, path),
+    soul: asOptionalPath(parsed.soul, path, 'soul'),
+    toneMatrix: asOptionalPath(parsed.toneMatrix, path, 'toneMatrix'),
     root: dirname(dirname(path)),
   };
+}
+
+// Shared by `soul` and `toneMatrix`: a path relative to `root`, or absent.
+// Mirrors asContentSection's pack field -- same "undefined/null means not
+// configured, anything else must be a real path" contract.
+function asOptionalPath(value: unknown, path: string, field: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new InputError(`${path}: ${field} must be a non-empty string`);
+  }
+  return value;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -104,16 +132,36 @@ function asStringRecord(value: unknown, path: string, field: string): Record<str
 }
 
 function asGlossarySection(value: unknown, path: string): GlossarySection {
-  if (value === undefined) return { layers: [] };
+  if (value === undefined) return { layers: [], componentTags: {} };
   if (!isPlainObject(value)) {
     throw new InputError(`${path}: glossary must be an object`);
   }
   const layers = value.layers;
-  if (layers === undefined) return { layers: [] };
-  if (!Array.isArray(layers) || layers.some((l) => typeof l !== 'string' || l.length === 0)) {
-    throw new InputError(`${path}: glossary.layers must be an array of non-empty strings`);
+  const parsedLayers: string[] = [];
+  if (layers !== undefined) {
+    if (!Array.isArray(layers) || layers.some((l) => typeof l !== 'string' || l.length === 0)) {
+      throw new InputError(`${path}: glossary.layers must be an array of non-empty strings`);
+    }
+    parsedLayers.push(...(layers as string[]));
   }
-  return { layers: [...(layers as string[])] };
+  return { layers: parsedLayers, componentTags: asComponentTags(value.componentTags, path) };
+}
+
+function asComponentTags(value: unknown, path: string): Record<string, string[]> {
+  if (value === undefined) return {};
+  if (!isPlainObject(value)) {
+    throw new InputError(`${path}: glossary.componentTags must be an object`);
+  }
+  const result: Record<string, string[]> = {};
+  for (const [componentType, ids] of Object.entries(value)) {
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || id.length === 0)) {
+      throw new InputError(
+        `${path}: glossary.componentTags.${componentType} must be an array of non-empty strings`,
+      );
+    }
+    result[componentType] = [...(ids as string[])];
+  }
+  return result;
 }
 
 const SEVERITIES = new Set<string>(['error', 'warn', 'off']);

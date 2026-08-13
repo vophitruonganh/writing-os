@@ -13,9 +13,11 @@ function makeBindings(root: string, layers: string[]): Bindings {
     i18n: [{ path: 'locales/{locale}/*.json', format: 'nested-json' }],
     componentMap: {},
     budgets: {},
-    glossary: { layers },
+    glossary: { layers, componentTags: {} },
     lint: { severity: {} },
     content: { pack: null },
+    soul: null,
+    toneMatrix: null,
     root,
   };
 }

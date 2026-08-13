@@ -92,9 +92,11 @@ function makeBindings(): Bindings {
     i18n: [{ path: 'locales/{locale}/*.json', format: 'nested-json' }],
     componentMap: {},
     budgets: {},
-    glossary: { layers: [] },
+    glossary: { layers: [], componentTags: {} },
     lint: { severity: {} },
     content: { pack: null },
+    soul: null,
+    toneMatrix: null,
     root: '.',
   };
 }
@@ -147,12 +149,12 @@ test('term/forbidden-synonym: fires the same whether the glossary term is author
   // this error-severity rule off.
   const glossaryFromNfd = compileGlossary({
     ...makeBindings(),
-    glossary: { layers: ['nfd-terms.jsonc'] },
+    glossary: { layers: ['nfd-terms.jsonc'], componentTags: {} },
     root: 'tests/fixtures/glossary',
   });
   const glossaryFromNfc = compileGlossary({
     ...makeBindings(),
-    glossary: { layers: ['nfc-terms.jsonc'] },
+    glossary: { layers: ['nfc-terms.jsonc'], componentTags: {} },
     root: 'tests/fixtures/glossary',
   });
   const target = {

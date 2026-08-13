@@ -170,6 +170,7 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos baseline write` | Ghi baseline từ findings hiện tại, khoá theo hash text | B |
 | `wos lint --bindings <f>` | Chạy toàn bộ linters trên strings/i18n files | B |
 | `wos lint --baseline <f>` | Chỉ report vi phạm mới so với baseline | B |
+| `wos lint --file <path>` | Lọc report còn đúng một file; lọc sau khi linter đã chạy trên toàn corpus, không lọc input, để rule cross-record (vd `i18n/missing-locale`) không mất finding | C |
 | `wos context` | In context packet cho agent, có scope theo component_type/surface | C |
 | `wos brief validate <f>` | Validate `copy-brief.json` theo schema | D |
 | `wos contract validate <f>` | Validate `copy-contract.json` | D |

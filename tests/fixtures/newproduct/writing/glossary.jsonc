@@ -1,6 +1,6 @@
 // Product layer for the "newproduct" fixture. Overrides the factory
 // sign-out term's Vietnamese canonical (the factory default is wrong for
-// this product's tone) and adds one product-specific term.
+// this product's tone) and adds two product-specific terms.
 [
   {
     "id": "sign-out",
@@ -10,5 +10,13 @@
   {
     "id": "checkout",
     "canonical": { "en": "Checkout", "vi": "Thanh toán" }
+  },
+  {
+    // Deliberately unused by any corpus string in this fixture -- tagged
+    // into "cta" via bindings.jsonc's glossary.componentTags instead, to
+    // prove context-packet scoping includes an explicitly-tagged term that
+    // usage-based scoping alone would never find (Task 1, required test 2).
+    "id": "loyalty-points",
+    "canonical": { "en": "Loyalty points", "vi": "Điểm thưởng" }
   }
 ]

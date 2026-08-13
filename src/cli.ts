@@ -11,6 +11,7 @@ import { renderMarkdown } from './index/markdown.ts';
 import { compileGlossary } from './glossary/compile.ts';
 import { runLint } from './lint/run.ts';
 import { writeBaseline } from './lint/baseline.ts';
+import { buildContextPacket } from './context/packet.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -68,6 +69,7 @@ export async function main(argv: string[]): Promise<number> {
             'glossary compile',
             'lint',
             'baseline write',
+            'context',
           ],
         }),
       );
@@ -150,7 +152,13 @@ export async function main(argv: string[]): Promise<number> {
     if (command === 'lint') {
       const bindingsPath = requireString(flags, 'bindings');
       const baselinePath = flags.baseline === undefined ? undefined : requireString(flags, 'baseline');
-      const { envelope, errorCount } = runLint({ bindingsPath, baselinePath });
+      // `--file` filters the report to one file's findings without narrowing
+      // the corpus the linters actually run over -- see runLint's
+      // filterByFile for why that distinction matters for cross-record
+      // rules. It is what the PostToolUse hook (Phase C task 5) uses to show
+      // a developer only the file they just edited.
+      const filePath = flags.file === undefined ? undefined : requireString(flags, 'file');
+      const { envelope, errorCount } = runLint({ bindingsPath, baselinePath, filePath });
       emit(envelope);
       // The first kernel command that can gate a build: an `error`-severity
       // finding surviving the baseline exits 1, distinct from the `2`
@@ -173,6 +181,23 @@ export async function main(argv: string[]): Promise<number> {
           entries: baseline.entries.length,
         }),
       );
+      return 0;
+    }
+    if (command === 'context') {
+      const bindingsPath = requireString(flags, 'bindings');
+      const componentType =
+        typeof flags['component-type'] === 'string' ? flags['component-type'] : undefined;
+      const surface = typeof flags.surface === 'string' ? flags.surface : undefined;
+      const all = flags.all === true;
+      let maxExamples: number | undefined;
+      if (typeof flags['max-examples'] === 'string') {
+        maxExamples = Number(flags['max-examples']);
+        if (!Number.isInteger(maxExamples) || maxExamples < 0) {
+          throw new InputError('--max-examples must be a non-negative integer');
+        }
+      }
+      const packet = buildContextPacket({ bindingsPath, componentType, surface, all, maxExamples });
+      emit(makeEnvelope('context', [], { packet }));
       return 0;
     }
     throw new InputError(`unknown command: ${command}`);

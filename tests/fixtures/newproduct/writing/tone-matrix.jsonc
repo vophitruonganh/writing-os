@@ -1,0 +1,17 @@
+// Fixture tone matrix for tests/context-packet.test.ts. `context` is matched
+// directly against the requested component type (see src/context/soul.ts's
+// resolveTone) -- these two entries deliberately reuse this fixture's own
+// componentMap names ("error-message", "cta") so the match is exact, not a
+// coincidence of similar wording.
+[
+  {
+    "context": "error-message",
+    "register": "calm-direct",
+    "guidance": "State what happened, then the next action. No blame, no apology padding."
+  },
+  {
+    "context": "cta",
+    "register": "confident",
+    "guidance": "Name the action the control performs; avoid a vague verb like 'submit'."
+  }
+]

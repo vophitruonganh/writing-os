@@ -185,6 +185,94 @@ test('the engine stamps its own resolved severity even if a rule smuggles one in
   assert.equal(warnCount, envelope.findings.length);
 });
 
+// Builds a two-file-per-locale product so `--file` filtering has something
+// real to distinguish: makeProduct above writes exactly one file per
+// locale, which can never demonstrate exclusion.
+function makeTwoFileProduct(): { bindingsPath: string; fileA: string; fileB: string } {
+  const root = mkdtempSync(join(tmpdir(), 'wos-lint-engine-file-'));
+  mkdirSync(join(root, 'locales', 'en'), { recursive: true });
+  mkdirSync(join(root, 'locales', 'vi'), { recursive: true });
+  const fileA = join(root, 'locales', 'en', 'a.json');
+  const fileB = join(root, 'locales', 'en', 'b.json');
+  writeFileSync(fileA, JSON.stringify({ fromA: 'a-text' }));
+  writeFileSync(fileB, JSON.stringify({ fromB: 'b-text' }));
+  writeFileSync(join(root, 'locales', 'vi', 'a.json'), JSON.stringify({ fromA: 'a-text-vi' }));
+  writeFileSync(join(root, 'locales', 'vi', 'b.json'), JSON.stringify({ fromB: 'b-text-vi' }));
+  mkdirSync(join(root, 'writing'), { recursive: true });
+  const bindingsPath = join(root, 'writing', 'bindings.jsonc');
+  writeFileSync(
+    bindingsPath,
+    JSON.stringify({
+      product: 'two-file-fixture',
+      locales: ['en', 'vi'],
+      i18n: [{ path: 'locales/{locale}/*.json', format: 'nested-json' }],
+      componentMap: {},
+      budgets: {},
+    }),
+  );
+  return { bindingsPath, fileA, fileB };
+}
+
+test('lint --file matches a finding that carries its own file directly, excluding other files', () => {
+  const { bindingsPath, fileA } = makeTwoFileProduct();
+  // Fires once per target, so both a.json and b.json targets produce a
+  // file-tagged finding -- the shape every real rule that sets `file` uses.
+  const { envelope } = runLint({ bindingsPath, rules: [ALWAYS_FIRES], filePath: fileA });
+  assert.ok(envelope.findings.length > 0);
+  assert.ok(envelope.findings.every((f) => f.file === 'locales/en/a.json'));
+});
+
+test('lint --file attributes a file-less, cross-record finding to a file by matching its key against that file\'s targets', () => {
+  const crossRecordRule: Rule = {
+    id: 'test/cross-record',
+    defaultSeverity: 'error',
+    // Mirrors i18n/missing-locale's shape: no `file`, because the finding is
+    // about a locale/key pair, not any one file.
+    check: () => [{ rule: 'test/cross-record', message: 'missing somewhere', key: 'fromA' }],
+  };
+  const { bindingsPath, fileA, fileB } = makeTwoFileProduct();
+
+  const forA = runLint({ bindingsPath, rules: [crossRecordRule], filePath: fileA });
+  assert.equal(forA.envelope.findings.length, 1, 'key "fromA" has a target row in a.json');
+
+  const forB = runLint({ bindingsPath, rules: [crossRecordRule], filePath: fileB });
+  assert.equal(forB.envelope.findings.length, 0, 'key "fromA" has no target row in b.json');
+});
+
+test('lint --file: two runs filtering the same file produce identical envelopes', () => {
+  const { bindingsPath, fileA } = makeTwoFileProduct();
+  const first = runLint({ bindingsPath, rules: [ALWAYS_FIRES], filePath: fileA });
+  const second = runLint({ bindingsPath, rules: [ALWAYS_FIRES], filePath: fileA });
+  assert.deepEqual(first.envelope, second.envelope);
+});
+
+// The plan's required test: a cross-record rule that needs the whole corpus
+// to be correct must not lose its finding when --file narrows the *report*
+// to one file -- i18n/missing-locale's finding for a key present only in
+// English is attributed to the English file, because that is the file
+// holding the one target row that key actually has.
+test('lint --file: i18n/missing-locale for a key missing from VI still reports when filtered to the EN file that defines it', () => {
+  const bindingsPath = 'tests/fixtures/dirty/writing/bindings.jsonc';
+  const enFile = 'tests/fixtures/dirty/locales/en/app.json';
+  const { envelope } = runLint({ bindingsPath, filePath: enFile });
+  const finding = envelope.findings.find(
+    (f) => f.rule === 'i18n/missing-locale' && f.key === 'i18n.enOnly',
+  );
+  assert.ok(finding, 'expected i18n/missing-locale for i18n.enOnly when filtered to the EN file');
+  assert.equal(finding!.locale, 'vi');
+
+  // Filtering to the VI file instead must not surface it: no target row for
+  // that key lives there.
+  const viFile = 'tests/fixtures/dirty/locales/vi/app.json';
+  const filteredToVi = runLint({ bindingsPath, filePath: viFile });
+  assert.equal(
+    filteredToVi.envelope.findings.filter(
+      (f) => f.rule === 'i18n/missing-locale' && f.key === 'i18n.enOnly',
+    ).length,
+    0,
+  );
+});
+
 test('errorCount counts only error findings; warnCount counts only warn findings', () => {
   const errorRule: Rule = {
     id: 'test/err',

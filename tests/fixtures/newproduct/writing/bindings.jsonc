@@ -16,7 +16,13 @@
     "layers": [
       "../../../knowledge/factory/glossary.jsonc",
       "writing/glossary.jsonc"
-    ]
+    ],
+    // Tags "loyalty-points" into the "cta" component even though no corpus
+    // string uses it yet -- tests/context-packet.test.ts's explicit-tag case
+    // (Task 1, required test 2).
+    "componentTags": { "cta": ["loyalty-points"] }
   },
-  "content": { "pack": "../../../knowledge/factory/content.jsonc" }
+  "content": { "pack": "../../../knowledge/factory/content.jsonc" },
+  "soul": "writing/soul.md",
+  "toneMatrix": "writing/tone-matrix.jsonc"
 }

@@ -1,3 +1,4 @@
+import { relative, resolve } from 'node:path';
 import type { Bindings } from '../config/bindings.ts';
 import { loadBindings } from '../config/bindings.ts';
 import { compileGlossary } from '../glossary/compile.ts';
@@ -12,7 +13,13 @@ import type { LintTarget, Rule, RuleContext } from './types.ts';
 import { resolveSeverity } from './types.ts';
 import { applyBaseline, loadBaseline } from './baseline.ts';
 
-function buildTargets(bindings: Bindings): LintTarget[] {
+// Exported so src/context/packet.ts can build the same LintTarget[] shape
+// (NFC-normalised text, resolved componentType) without duplicating this
+// logic or re-implementing componentType resolution against a second copy of
+// the corpus -- two independently maintained builders is exactly the
+// "multiple authorities for one value" failure mode this repo avoids
+// everywhere else.
+export function buildTargets(bindings: Bindings): LintTarget[] {
   return readCorpus(bindings).map((record) => {
     // NFC-normalise here, at the one place every rule reads text from, so
     // no rule can reintroduce the char_len-on-unnormalised-text bug that
@@ -45,6 +52,31 @@ function rejectUnknownRuleIds(bindings: Bindings, rules: Rule[]): void {
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+// `--file` filters the finished finding set, not the corpus that produced
+// it (see the plan's "Design decisions locked here": cross-record rules like
+// i18n/missing-locale need every locale's file to be correct, so filtering
+// the corpus down to one file first would just break them). A finding that
+// carries its own `file` is matched directly; one that does not (missing-
+// locale's finding lives on the locale that lacks the key, not the file that
+// has it) is attributed to a file by asking whether any target record for
+// its `key` lives there -- that is how a missing-VI finding still surfaces
+// when a developer is editing the EN file that defines the key.
+function filterByFile(
+  findings: Finding[],
+  targets: LintTarget[],
+  root: string,
+  filePath: string,
+): Finding[] {
+  const wanted = relative(root, resolve(filePath));
+  const keysInFile = new Set(
+    targets.filter((target) => target.file === wanted).map((target) => target.key),
+  );
+  return findings.filter((finding) => {
+    if (finding.file !== undefined) return finding.file === wanted;
+    return finding.key !== undefined && keysInFile.has(finding.key);
+  });
+}
+
 // (file, key, locale, rule) -- stable regardless of rule return order or
 // registry order, so a rerun over the same corpus is byte-identical.
 function compareFindings(a: Finding, b: Finding): number {
@@ -59,6 +91,9 @@ function compareFindings(a: Finding, b: Finding): number {
 export function runLint(options: {
   bindingsPath: string;
   baselinePath?: string;
+  // Reports findings for one file only -- see filterByFile above for why
+  // this is a post-filter, not a narrower corpus read.
+  filePath?: string;
   // Test-only escape hatch: lets tests exercise engine mechanics (severity
   // resolution, sorting, off-handling) against a private rule set instead
   // of the real, corpus-calibrated registry.
@@ -98,14 +133,19 @@ export function runLint(options: {
   const survivors =
     baselinePath === null ? findings : applyBaseline(findings, loadBaseline(baselinePath), targets);
 
+  const scoped =
+    options.filePath === undefined
+      ? survivors
+      : filterByFile(survivors, targets, bindings.root, options.filePath);
+
   let errorCount = 0;
   let warnCount = 0;
-  for (const finding of survivors) {
+  for (const finding of scoped) {
     if (finding.severity === 'error') errorCount++;
     else if (finding.severity === 'warn') warnCount++;
   }
 
-  const envelope = makeEnvelope('lint', survivors, {
+  const envelope = makeEnvelope('lint', scoped, {
     product: bindings.product,
     strings: targets.length,
     rules: rules.length,
@@ -113,6 +153,7 @@ export function runLint(options: {
     warnCount,
     glossaryHash: glossary.hash,
     baseline: baselinePath,
+    file: options.filePath ?? null,
   });
 
   return { envelope, errorCount, warnCount, targets };
