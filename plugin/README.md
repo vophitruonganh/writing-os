@@ -20,7 +20,10 @@ Phase C is complete. This directory holds:
 `tests/plugin-structure.test.ts` at the repo root gates every one of these against the shape
 Claude Code actually requires (component directories at `plugin/`, never nested inside
 `.claude-plugin/`; agent frontmatter without `hooks`/`mcpServers`/`permissionMode`; every hook
-script path prefixed with `${CLAUDE_PLUGIN_ROOT}`).
+script path prefixed with `${CLAUDE_PLUGIN_ROOT}`). The agent, skill, and command sets, and the
+`copy-patterns` reference files, are pinned to an exact expected list rather than just checked
+for shape — deleting a file out of this directory fails the suite instead of silently shrinking
+the plugin, and adding one requires updating that list in the same commit.
 
 ## Prerequisite: the `wos` kernel must be resolvable
 

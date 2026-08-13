@@ -8,7 +8,7 @@
 
 ## Current state
 
-Phases A through C are complete: `wos index build | query | report`, `wos glossary compile`, five lint rule families plus `wos lint --baseline`, `wos context`, `wos lint --file`, and the full Claude Code plugin (two agents, three skills, a `PostToolUse` hook, `/copy-learn`). 262 tests, lint clean.
+Phases A through C are complete: `wos index build | query | report`, `wos glossary compile`, five lint rule families plus `wos lint --baseline`, `wos context`, `wos lint --file`, and the full Claude Code plugin (two agents, three skills, a `PostToolUse` hook, `/copy-learn`). The plugin's structure gate (`tests/plugin-structure.test.ts`) pins the exact agent/skill/command sets, not just their shape, so deleting a component fails the suite instead of shrinking the plugin silently. 266 tests, lint clean.
 
 None of this is closed against the spec's real Definition of Done, which requires proof on a **real** product corpus and a real second machine. That needs a pilot repo path, which nobody has supplied yet. Everything proven so far is proven on a 21-string fixture.
 

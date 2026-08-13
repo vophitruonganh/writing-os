@@ -267,6 +267,51 @@ test('plugin.json is valid JSON, not JSONC -- Claude Code parses it as strict JS
   assert.doesNotThrow(() => JSON.parse(raw));
 });
 
+// Task 7 (spec §5.1 DoD): every earlier assertion above is a shape check --
+// "every skill has a SKILL.md", "every agent has frontmatter" -- and holds
+// vacuously true if a whole component directory is deleted, because an
+// empty list has no missing SKILL.md to report. That is exactly the
+// silently-shrinking-plugin failure mode this file exists to gate, so the
+// set of agents, skills, and commands is pinned exactly: removing one (or
+// adding one without updating this list) must fail loud, not pass quiet.
+test('plugin declares exactly the expected set of agents', () => {
+  assert.deepEqual(
+    listEntries(join(PLUGIN_ROOT, 'agents')),
+    ['copy-curator.md', 'copy-writer.md'],
+    'the agent set changed -- update this expected list in the same commit, or a deleted agent would pass silently',
+  );
+});
+
+test('plugin declares exactly the expected set of skills', () => {
+  assert.deepEqual(
+    listDirs(join(PLUGIN_ROOT, 'skills')),
+    ['copy-patterns', 'style-en', 'style-vi'],
+    'the skill set changed -- update this expected list in the same commit, or a deleted skill would pass silently',
+  );
+});
+
+test('plugin declares exactly the expected set of commands', () => {
+  assert.deepEqual(
+    listEntries(join(PLUGIN_ROOT, 'commands')),
+    ['copy-learn.md'],
+    'the command set changed -- update this expected list in the same commit, or a deleted command would pass silently',
+  );
+});
+
+test('every copy-patterns reference file exists and is non-empty', () => {
+  const dir = join(PLUGIN_ROOT, 'skills', 'copy-patterns', 'references');
+  const expected = ['confirmation-dialog.md', 'cta.md', 'empty-state.md', 'error.md'];
+  assert.deepEqual(
+    listEntries(dir),
+    expected,
+    'the copy-patterns reference set changed -- update this expected list in the same commit',
+  );
+  for (const file of expected) {
+    const content = readFileSync(join(dir, file), 'utf8').trim();
+    assert.ok(content.length > 0, `${join(dir, file)} exists but is empty`);
+  }
+});
+
 test('the structure gate can fail -- planting a stray file inside .claude-plugin/ would be caught', () => {
   // Guards the gate itself: prove the assertion in test 1 is not
   // vacuously true because listEntries() always returns an empty array.
