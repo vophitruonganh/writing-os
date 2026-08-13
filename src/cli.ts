@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { InputError } from './errors.ts';
 import { emit, makeEnvelope } from './envelope.ts';
 import { buildIndex } from './index/build.ts';
+import { queryTerm, querySimilar } from './index/query.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -63,7 +64,20 @@ export async function main(argv: string[]): Promise<number> {
       emit(envelope);
       return 0;
     }
-    if (command === 'index query' || command === 'index report') {
+    if (command === 'index query') {
+      const dbPath = requireString(flags, 'db');
+      if (typeof flags.similar === 'string') {
+        const threshold = typeof flags.threshold === 'string' ? Number(flags.threshold) : 0.6;
+        if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {
+          throw new InputError('--threshold must be a number in (0, 1]');
+        }
+        emit(querySimilar(dbPath, flags.similar, threshold));
+        return 0;
+      }
+      emit(queryTerm(dbPath, requireString(flags, 'term')));
+      return 0;
+    }
+    if (command === 'index report') {
       throw new InputError(`command not implemented: ${command}`);
     }
     throw new InputError(`unknown command: ${command}`);
