@@ -20,7 +20,7 @@ import { parseJsonc } from '../config/jsonc.ts';
 import { isPlainObject } from './brief.ts';
 import { validateContract } from './contract.ts';
 import type { RunStatus } from './run.ts';
-import { pinContractHash, runStatus, writeOwned } from './run.ts';
+import { assertBriefMatchesRun, pinContractHash, runStatus, writeOwned } from './run.ts';
 
 export type Candidate = { id: string; locale: string; text: string };
 
@@ -130,6 +130,11 @@ export function submitCandidates(options: {
 }): { written: Candidate[] } {
   const bindings = loadBindings(options.bindingsPath);
   const status = assertRunIntact(options.runId, bindings.root);
+  // Refused before the contract's brief_id check trusts whatever `--brief`
+  // is passed here: that check only proves the contract names the brief's
+  // own declared `id`, not that this is the exact brief `run start` pinned
+  // (Phase D review finding 2).
+  assertBriefMatchesRun(status.meta, options.briefPath);
   const { contract } = validateContract({
     contractPath: options.contractPath,
     briefPath: options.briefPath,

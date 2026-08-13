@@ -31,9 +31,11 @@ export type RunManifest = { version: 1; files: { path: string; sha256: string }[
 
 export type RunMeta = {
   runId: string;
+  briefId: string;
   briefHash: string;
   contractHash: string | null;
   glossaryHash: string;
+  bindingsHash: string;
   locales: string[];
 };
 
@@ -59,10 +61,31 @@ function sha256Hex(content: string): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
+// The only shape `allocateRunId` ever produces: 12 hex characters, optionally
+// followed by a `-<n>` collision suffix. Enforced at the one choke point
+// every caller-supplied `--run` value passes through (`runDirFor`) so a value
+// like `./<id>`, `<id>/`, or `../../outside` can never resolve to a path --
+// `join` would otherwise happily walk it outside `.wos/run/` entirely, and a
+// `./`-prefixed or trailing-slash id would resolve to the same directory on
+// disk while no longer matching `siblingRunIds`' name-based scan, silently
+// zeroing out the repair-round cap (Phase D review finding 1).
+const RUN_ID_PATTERN = /^[0-9a-f]{12}(-[0-9]+)?$/;
+
+function assertValidRunId(runId: string): void {
+  if (!RUN_ID_PATTERN.test(runId)) {
+    throw new InputError(`invalid run id: ${runId}`);
+  }
+}
+
 // Exported so src/delivery/verdict.ts can locate sibling run directories
 // that share the same brief (see siblingRunIds below) without a second
-// copy of the `.wos/run/<id>` path convention.
+// copy of the `.wos/run/<id>` path convention. Every caller-supplied id
+// reaches a run directory through this function -- `allocateRunId`'s own
+// candidates already match RUN_ID_PATTERN by construction, so the check
+// below is a no-op for internally generated ids and a hard refusal for
+// anything a caller invented.
 export function runDirFor(root: string, runId: string): string {
+  assertValidRunId(runId);
   return join(root, ...RUN_ROOT_SEGMENTS, runId);
 }
 
@@ -145,6 +168,18 @@ export function runStart(options: { briefPath: string; bindingsPath: string }): 
   } catch {
     throw new InputError(`cannot read brief file: ${options.briefPath}`);
   }
+  // bindings.jsonc is read a second time here, raw, for its own hash: the
+  // `loadBindings` call above already parsed it, but budgets and
+  // lint.severity live inline in these bytes and decide two verdict
+  // conditions (checkBudget, runLintForRun) -- nothing else pins that a
+  // run's evidence was produced against the same bindings a caller now
+  // wants to validate against (Phase D review finding 3).
+  let bindingsBytes: string;
+  try {
+    bindingsBytes = readFileSync(options.bindingsPath, 'utf8');
+  } catch {
+    throw new InputError(`cannot read bindings file: ${options.bindingsPath}`);
+  }
   const briefHex = sha256Hex(briefBytes);
   const runId = allocateRunId(bindings.root, briefHex);
   const dir = runDirFor(bindings.root, runId);
@@ -155,9 +190,16 @@ export function runStart(options: { briefPath: string; bindingsPath: string }): 
   const glossary = compileGlossary(bindings);
   const meta: RunMeta = {
     runId,
+    // The brief's own author-declared `id`, not a hash of its bytes: two
+    // revisions of the same brief (a whitespace fix, a comment added) are
+    // still the same brief for repair-round accounting purposes, even
+    // though they hash differently and so land in a differently-named run
+    // directory (Phase D review finding 4).
+    briefId: brief.id,
     briefHash: `sha256:${briefHex}`,
     contractHash: null,
     glossaryHash: glossary.hash,
+    bindingsHash: `sha256:${sha256Hex(bindingsBytes)}`,
     locales: brief.locales,
   };
   writeOwned(dir, META_FILE, JSON.stringify(meta, null, 2) + '\n');
@@ -185,6 +227,52 @@ export function pinContractHash(dir: string, meta: RunMeta, contractBytes: strin
     );
   }
   return meta;
+}
+
+// The brief is pinned unconditionally at `run start` (unlike the contract,
+// which is only pinned once a run has seen one) -- so any later reader that
+// parameterises kernel-produced evidence from a `--brief` file (componentType
+// for `runLintForRun`, componentType and budgets for `checkBudget`, the
+// contract's own brief_id check for `submitCandidates`) must refuse a brief
+// whose bytes disagree with that pin, not merely trust that the file parses.
+// Without this, a fake brief identical to the real one except for
+// `component_type` can retarget which budget entry governs a run's
+// candidates while `delivery validate`'s own `brief/matches-run` condition,
+// run against the *real* brief, still reads clean (Phase D review finding 2).
+export function assertBriefMatchesRun(meta: RunMeta, briefPath: string): void {
+  let bytes: string;
+  try {
+    bytes = readFileSync(briefPath, 'utf8');
+  } catch {
+    throw new InputError(`cannot read brief file: ${briefPath}`);
+  }
+  const hash = `sha256:${sha256Hex(bytes)}`;
+  if (hash !== meta.briefHash) {
+    throw new InputError(
+      `run ${meta.runId} was started from a different brief; refusing evidence produced against a mismatched brief`,
+    );
+  }
+}
+
+// Mirrors assertBriefMatchesRun, for the same reason: `checkBudget` and
+// `runLintForRun` read `bindings.budgets` and `bindings.lint.severity`
+// straight off whatever `--bindings` file is passed, and those two fields
+// decide verdict conditions (Phase D review finding 3). Without this, editing
+// bindings.jsonc between `run start` and a later `lint`/`budget check` call
+// silently changes what counts as evidence for a run already in progress.
+export function assertBindingsMatchesRun(meta: RunMeta, bindingsPath: string): void {
+  let bytes: string;
+  try {
+    bytes = readFileSync(bindingsPath, 'utf8');
+  } catch {
+    throw new InputError(`cannot read bindings file: ${bindingsPath}`);
+  }
+  const hash = `sha256:${sha256Hex(bytes)}`;
+  if (hash !== meta.bindingsHash) {
+    throw new InputError(
+      `run ${meta.runId} was started from different bindings; refusing evidence produced against mismatched bindings`,
+    );
+  }
 }
 
 function readMeta(dir: string): RunMeta {
@@ -251,19 +339,33 @@ export function runStatus(runId: string, root: string): RunStatus {
   };
 }
 
-// Every run id under `.wos/run/` that shares `runId`'s 12-hex base -- i.e.
-// every run `allocateRunId` ever produced for the same brief bytes, since a
-// run id is only ever `<base>` or `<base>-<n>`. `delivery validate`'s repair-
-// round cap (spec §4.5) is meant to bound how many times a brief's copy gets
-// relinted, not how many times any one run directory happens to have been
-// opened -- counting only the current directory let the cap reset for free
-// by starting a fresh run on the identical brief (Phase D review finding 8).
+// Every run id under `.wos/run/` whose meta.json pins the same `briefId` as
+// `runId`'s own -- i.e. every run ever started against that brief, by its
+// author-declared identity, regardless of which byte-exact revision of the
+// brief file each run happened to read. `delivery validate`'s repair-round
+// cap (spec §4.5) is meant to bound how many times a brief gets relinted,
+// not how many times any one run directory happens to have been opened, nor
+// how many times the brief file was re-saved with a trivial byte change in
+// between -- matching on the directory-name hash prefix let the cap reset
+// for free by restarting a fresh run on a semantically identical brief
+// (Phase D review finding 8), since `run start` derives the run id from
+// `sha256(brief bytes)`, not from `briefId`. A sibling directory whose
+// meta.json cannot be read (corrupt, or from a run predating this field) is
+// skipped rather than crashing the scan -- it simply cannot be proven to
+// share this brief.
 export function siblingRunIds(root: string, runId: string): string[] {
-  const base = runId.split('-')[0]!;
   const runsRoot = join(root, ...RUN_ROOT_SEGMENTS);
   if (!existsSync(runsRoot)) return [];
+  const briefId = readMeta(runDirFor(root, runId)).briefId;
   return readdirSync(runsRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && (entry.name === base || entry.name.startsWith(`${base}-`)))
+    .filter((entry) => entry.isDirectory())
+    .filter((entry) => {
+      try {
+        return readMeta(join(runsRoot, entry.name)).briefId === briefId;
+      } catch {
+        return false;
+      }
+    })
     .map((entry) => entry.name)
     .sort();
 }

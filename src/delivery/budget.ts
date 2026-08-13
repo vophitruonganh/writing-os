@@ -16,7 +16,14 @@ import { loadBindings } from '../config/bindings.ts';
 import type { Finding } from '../envelope.ts';
 import { validateContract } from './contract.ts';
 import type { RunStatus } from './run.ts';
-import { manifestCandidateHashes, pinContractHash, runStatus, writeOwned } from './run.ts';
+import {
+  assertBindingsMatchesRun,
+  assertBriefMatchesRun,
+  manifestCandidateHashes,
+  pinContractHash,
+  runStatus,
+  writeOwned,
+} from './run.ts';
 import type { Candidate } from './submit.ts';
 
 export type BudgetEntry = {
@@ -86,13 +93,20 @@ export function checkBudget(options: {
   contractPath: string;
 }): { report: BudgetReport; findings: Finding[] } {
   const bindings = loadBindings(options.bindingsPath);
+  const status = assertRunUsable(options.runId, bindings.root);
+  const dir = status.dir;
+  // Refused before `bindings.budgets[componentType]` governs this check, and
+  // before componentType itself is trusted from `--brief`: a fake brief
+  // (component_type retargeted to one with no budget entry) or an edited
+  // bindings.jsonc (a loosened budget) must not be able to author what this
+  // run gets measured against (Phase D review finding 2 and finding 3).
+  assertBriefMatchesRun(status.meta, options.briefPath);
+  assertBindingsMatchesRun(status.meta, options.bindingsPath);
   const { contract, brief } = validateContract({
     contractPath: options.contractPath,
     briefPath: options.briefPath,
     bindings,
   });
-  const status = assertRunUsable(options.runId, bindings.root);
-  const dir = status.dir;
   let contractBytes: string;
   try {
     contractBytes = readFileSync(options.contractPath, 'utf8');

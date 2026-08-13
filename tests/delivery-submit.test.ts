@@ -136,6 +136,31 @@ test('submitting the same candidates twice replaces rather than appends, and the
   assert.deepEqual(verifyManifest(run.dir), { ok: true, tampered: [], unknown: [], missing: [] });
 });
 
+// Phase D review finding 2: a candidate submission must also refuse a
+// `--brief` that differs from the one `run start` pinned, not merely one
+// whose declared `id` happens to mismatch the contract's `brief_id` (that
+// check -- validateContract's -- runs later and would not catch a swap that
+// keeps `id` fixed while changing something else, such as `component_type`).
+test('candidate submission refuses a --brief that does not match the one pinned at run start', () => {
+  const run = freshRun('wos-submit-brief-swap-');
+  const swapped = JSON.parse(readFileSync(run.briefPath, 'utf8')) as Record<string, unknown>;
+  swapped.surface = 'a different surface, same declared id';
+  const swappedBriefPath = join(run.root, 'brief-swapped.json');
+  writeFileSync(swappedBriefPath, JSON.stringify(swapped, null, 2));
+  assert.throws(
+    () =>
+      submitCandidates({
+        runId: run.runId,
+        bindingsPath: run.bindingsPath,
+        briefPath: swappedBriefPath,
+        contractPath: CONTRACT,
+        candidatesPath: 'tests/fixtures/delivery/candidates/valid.json',
+      }),
+    new RegExp(`run ${run.runId} was started from a different brief`),
+  );
+  assert.ok(!existsSync(join(run.dir, 'candidates')));
+});
+
 test('a run directory that already fails verifyManifest refuses further candidate submissions', () => {
   const run = freshRun('wos-submit-tampered-candidates-');
   const metaPath = join(run.dir, 'meta.json');

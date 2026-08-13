@@ -10,7 +10,8 @@ import type { Envelope, Finding } from '../envelope.ts';
 import { makeEnvelope } from '../envelope.ts';
 import { InputError } from '../errors.ts';
 import { validateBrief } from '../delivery/brief.ts';
-import { manifestCandidateHashes, runStatus, writeOwned } from '../delivery/run.ts';
+import type { RunStatus } from '../delivery/run.ts';
+import { assertBindingsMatchesRun, assertBriefMatchesRun, manifestCandidateHashes, runStatus, writeOwned } from '../delivery/run.ts';
 import { listSubmittedCandidates } from '../delivery/budget.ts';
 import { REGISTRY } from './registry.ts';
 import { loadContentPack } from './rules/content.ts';
@@ -246,7 +247,7 @@ function buildTargetsFromRunCandidates(dir: string, product: string, componentTy
 // evidence -- the same principle submit.ts's assertRunIntact applies to
 // candidate and curator submissions, since a lint round is written into the
 // same manifest-tracked directory through the same writeOwned choke point.
-function assertRunUsable(runId: string, root: string): string {
+function assertRunUsable(runId: string, root: string): RunStatus {
   const status = runStatus(runId, root);
   if (!status.manifest.ok) {
     throw new InputError(
@@ -255,7 +256,7 @@ function assertRunUsable(runId: string, root: string): string {
         'refusing to add further evidence',
     );
   }
-  return status.dir;
+  return status;
 }
 
 // `wos lint --run <id>`: runs the same rule engine as corpus-mode `wos
@@ -272,12 +273,22 @@ export function runLintForRun(options: {
   rules?: Rule[];
 }): { envelope: Envelope; errorCount: number; warnCount: number; index: number } {
   const bindings = loadBindings(options.bindingsPath);
+  const status = assertRunUsable(options.runId, bindings.root);
+  const dir = status.dir;
+  // Both refused before componentType is trusted from `--brief`, and before
+  // `bindings.budgets`/`bindings.lint.severity` govern this round: neither
+  // file is allowed to differ from the one `run start` pinned into
+  // meta.json, or a fake brief/bindings pair could retarget which budget or
+  // severity table gates a run's candidates while the real, pinned files
+  // still read clean at `delivery validate` time (Phase D review finding 2
+  // and finding 3).
+  assertBriefMatchesRun(status.meta, options.briefPath);
+  assertBindingsMatchesRun(status.meta, options.bindingsPath);
   // componentType comes from the brief, not from any per-candidate claim --
   // every candidate in a run drafts the same brief, so there is exactly one
   // componentType for the whole run, the same fact runStart itself already
   // trusted when it validated this brief before the run could begin.
   const brief = validateBrief(options.briefPath, bindings);
-  const dir = assertRunUsable(options.runId, bindings.root);
   const rules = options.rules ?? RUN_RULES;
   rejectUnknownRuleIds(bindings, rules);
 

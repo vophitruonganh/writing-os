@@ -459,6 +459,35 @@ function checkBriefMatchesRun(meta: RunMeta, briefPath: string): VerdictConditio
   }
 }
 
+// `meta.bindingsHash` was pinned at `run start`, before any agent-authored
+// artefact existed for this run -- mirrors checkContractMatchesRun and
+// checkBriefMatchesRun, but for the one file `runLintForRun` and
+// `checkBudget` both read `bindings.budgets`/`bindings.lint.severity` from.
+// Without this, editing bindings.jsonc after `run start` (loosening a
+// budget, turning a rule off) silently changes what counts as evidence for
+// a run already in progress, and nothing else here would notice: the
+// glossary hash only covers the layer files glossary.layers names, not the
+// bindings file itself (Phase D review finding 3).
+function checkBindingsNoDrift(meta: RunMeta, bindingsPath: string): VerdictCondition {
+  try {
+    const bytes = readFileSync(bindingsPath, 'utf8');
+    const hash = `sha256:${sha256Hex(bytes)}`;
+    return {
+      id: 'bindings/no-drift',
+      ok: hash === meta.bindingsHash,
+      evidenceSource: 'meta.json',
+      detail: { current: hash, pinnedAtRunStart: meta.bindingsHash },
+    };
+  } catch {
+    return {
+      id: 'bindings/no-drift',
+      ok: false,
+      evidenceSource: bindingsPath,
+      detail: { reason: 'could not read bindings file' },
+    };
+  }
+}
+
 // `contract/glossary-drift` is the spec-established finding name (§4.4) for
 // `glossary/no-drift`; every other condition's finding rule is simply its
 // condition id, since no other name was already promised anywhere.
@@ -491,6 +520,7 @@ export function validateDelivery(options: {
     checkBudgetWithinLimit(dir),
     checkBudgetCoversCurrentCandidates(dir),
     checkGlossaryNoDrift(bindings, meta),
+    checkBindingsNoDrift(meta, options.bindingsPath),
     checkCuratorResolved(dir),
     checkCuratorReviewed(dir),
     checkEvidenceResolves(bindings, options.briefPath),

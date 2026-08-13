@@ -175,3 +175,27 @@ test('`wos run status` exits 2 for an unknown run id', async () => {
   assert.equal(envelope.verdict, 'ERROR');
   assert.match(envelope.meta.message, /does-not-exist/);
 });
+
+// Phase D review finding 1: a `./`-prefixed or trailing-slash run id resolves
+// to the exact same directory on disk as the bare id, but must not be
+// accepted as a *different-looking* value that a downstream name-based scan
+// (siblingRunIds) could fail to recognise. Refusing the shape outright, not
+// just normalising it, is what closes that gap for every caller, not just
+// the one that happens to normalise first.
+test('runStatus refuses a run id decorated with a `./` prefix or a trailing slash, even though it resolves to the same directory', () => {
+  const { runId, root } = startFreshRun('wos-run-id-decorated-');
+  assert.throws(() => runStatus(`./${runId}`, root), InputErrorMatcher(runId));
+  assert.throws(() => runStatus(`${runId}/`, root), InputErrorMatcher(runId));
+});
+
+// Phase D review finding 1: the second repro -- a `--run` value that walks
+// out of `.wos/run/` entirely must be refused before it ever becomes a path,
+// not merely fail to find a directory there.
+test('runStatus refuses a run id that would walk outside the run root', () => {
+  const fixture = freshFixtureRoot('wos-run-id-traversal-');
+  assert.throws(() => runStatus('../../outside', fixture.root), InputErrorMatcher('../../outside'));
+});
+
+function InputErrorMatcher(needle: string): RegExp {
+  return new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+}

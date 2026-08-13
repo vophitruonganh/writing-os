@@ -303,7 +303,7 @@ là thừa nhận khoảng hở này.
 ```
 .wos/run/<id>/
 ├── manifest.json          # kernel ghi: sha256 của mọi file kernel đã ghi qua writeOwned
-├── meta.json               # kernel ghi: run id, brief hash, contract hash, glossary hash
+├── meta.json               # kernel ghi: run id, brief id/hash, contract hash, glossary hash, bindings hash
 ├── lint/000.json          # kernel ghi mỗi lần `wos lint` chạy trong run
 ├── lint/001.json
 ├── budget.json            # kernel tự tính truncation từ char budget + width table
@@ -331,6 +331,7 @@ hợp đồng với người đọc kết quả reject, và có test chặn lệ
 | `budget/checked-and-within-limit` | Truncation đã kiểm và không vượt | `budget.json` — **kernel tính** |
 | `budget/covers-current-candidates` | Báo cáo budget nói về đúng bytes candidate hiện tại | hash candidate nhúng trong báo cáo — **kernel tính** |
 | `glossary/no-drift` | Glossary chưa đổi kể từ `run start` | hash tính lại, so `meta.json.glossaryHash` — **kernel tính cả hai vế**, không đọc `contract.glossary_version` |
+| `bindings/no-drift` | File `--bindings` (budgets, lint.severity) chưa đổi kể từ `run start` | `meta.json.bindingsHash` — **kernel ghim lúc `run start`** |
 | `curator/reviewed` | Curator đã thật sự nộp review | `curator.json` tồn tại — **kernel kiểm** |
 | `curator/all-resolved` | 0 finding còn `open` | `curator.json` — **curator nộp**, kernel chỉ đếm `status` |
 | `brief/evidence-resolves` | Mọi `evidence_refs` vẫn resolve được | **kernel resolve** |

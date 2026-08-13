@@ -175,6 +175,77 @@ test('budget check refuses to add evidence to a run that already fails manifest 
   );
 });
 
+// Phase D review finding 2: componentType (and therefore which budget entry
+// governs the run) must come from the exact brief `run start` pinned, not
+// from whatever `--brief` file a later `lint --run`/`budget check` call
+// happens to be given. A brief that differs from the pin by even an
+// unrelated field (here: `surface`, not `component_type`) must still be
+// refused -- the check is a byte-for-byte pin, not a semantic diff.
+test('lint --run refuses a --brief that does not match the one pinned at run start', () => {
+  const run = freshRunWithCandidates('wos-lint-run-brief-swap-', 'tests/fixtures/delivery/candidates/valid.json');
+  const swapped = JSON.parse(readFileSync(run.briefPath, 'utf8')) as Record<string, unknown>;
+  swapped.surface = 'a different surface, same declared id';
+  const swappedBriefPath = join(run.root, 'brief-swapped.json');
+  writeFileSync(swappedBriefPath, JSON.stringify(swapped, null, 2));
+  assert.throws(
+    () => runLintForRun({ runId: run.runId, bindingsPath: run.bindingsPath, briefPath: swappedBriefPath }),
+    new RegExp(`run ${run.runId} was started from a different brief`),
+  );
+  assert.ok(!existsSync(join(run.dir, 'lint')));
+});
+
+test('budget check refuses a --brief that does not match the one pinned at run start', () => {
+  const run = freshRunWithCandidates('wos-budget-brief-swap-', 'tests/fixtures/delivery/candidates/valid.json');
+  const swapped = JSON.parse(readFileSync(run.briefPath, 'utf8')) as Record<string, unknown>;
+  swapped.surface = 'a different surface, same declared id';
+  const swappedBriefPath = join(run.root, 'brief-swapped.json');
+  writeFileSync(swappedBriefPath, JSON.stringify(swapped, null, 2));
+  assert.throws(
+    () =>
+      checkBudget({
+        runId: run.runId,
+        bindingsPath: run.bindingsPath,
+        briefPath: swappedBriefPath,
+        contractPath: CONTRACT,
+      }),
+    new RegExp(`run ${run.runId} was started from a different brief`),
+  );
+  assert.ok(!existsSync(join(run.dir, 'budget.json')));
+});
+
+// Phase D review finding 3: `bindings.budgets` and `bindings.lint.severity`
+// decide verdict conditions but were never pinned -- editing bindings.jsonc
+// between `run start` and a later `lint`/`budget check` call must be refused
+// the same way a swapped brief is, not silently accepted because the file
+// still parses.
+test('lint --run refuses bindings.jsonc edited after run start', () => {
+  const run = freshRunWithCandidates('wos-lint-run-bindings-drift-', 'tests/fixtures/delivery/candidates/valid.json');
+  const original = readFileSync(run.bindingsPath, 'utf8');
+  writeFileSync(run.bindingsPath, original.replace('"error-message": 160', '"error-message": 160 '));
+  assert.throws(
+    () => runLintForRun({ runId: run.runId, bindingsPath: run.bindingsPath, briefPath: run.briefPath }),
+    new RegExp(`run ${run.runId} was started from different bindings`),
+  );
+  assert.ok(!existsSync(join(run.dir, 'lint')));
+});
+
+test('budget check refuses bindings.jsonc edited after run start', () => {
+  const run = freshRunWithCandidates('wos-budget-bindings-drift-', 'tests/fixtures/delivery/candidates/valid.json');
+  const original = readFileSync(run.bindingsPath, 'utf8');
+  writeFileSync(run.bindingsPath, original.replace('"error-message": 160', '"error-message": 4000'));
+  assert.throws(
+    () =>
+      checkBudget({
+        runId: run.runId,
+        bindingsPath: run.bindingsPath,
+        briefPath: run.briefPath,
+        contractPath: CONTRACT,
+      }),
+    new RegExp(`run ${run.runId} was started from different bindings`),
+  );
+  assert.ok(!existsSync(join(run.dir, 'budget.json')));
+});
+
 test('`wos lint --run` exits 0 and reports the round for a clean run', async () => {
   const run = freshRunWithCandidates('wos-lint-run-cli-', 'tests/fixtures/delivery/candidates/valid.json');
   const { exitCode, stdout } = await captureStdout(() =>
