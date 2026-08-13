@@ -174,7 +174,8 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos context` | In context packet cho agent, có scope theo component_type/surface | C |
 | `wos brief validate --bindings <f> --brief <f>` | Validate `copy-brief.json`: shape, component_type đã biết, locale nằm trong bindings, evidence_refs resolve được | D |
 | `wos contract validate --bindings <f> --brief <f> --contract <f>` | Validate `copy-contract.json`: shape, `brief_id` khớp brief đã validate | D |
-| `wos run start` / `wos run status` | Mở/đọc run directory — kernel sở hữu vòng đời delivery | D |
+| `wos run start --bindings <f> --brief <f>` | Mở run directory mới, id sinh từ hash brief — kernel sở hữu vòng đời delivery | D |
+| `wos run status --bindings <f> --run <id>` | Đọc `meta.json` của một run và kết quả `verifyManifest` — chỉ báo cáo, không gate | D |
 | `wos delivery validate <run-id>` | Emit verdict từ artefact trong run directory | D |
 
 Lưu ý `wos delivery validate` nhận **run id**, không nhận file JSON do agent nộp. Đây là hệ quả
@@ -270,13 +271,30 @@ phải ghim — đây là lỗi của v1.
 
 Đây là thay đổi thiết kế quan trọng nhất của v2.
 
-`wos run start` tạo `.wos/run/<id>/` (gitignored) và trả run id. Từ đó mọi lệnh kernel chạy
-trong run đó **tự ghi artefact của nó vào đây**. Agent không được ghi vào thư mục này; kernel
-từ chối artefact có mtime/hash không khớp thứ nó ghi.
+`wos run start --bindings <f> --brief <f>` tạo `.wos/run/<id>/` (gitignored) và trả run id.
+**Run id sinh từ nội dung, không từ đồng hồ:** `sha256(brief bytes)` cắt còn 12 hex, thêm hậu
+tố số `-1`, `-2`, … khi thư mục đó đã tồn tại. Đồng hồ sẽ phá determinism — bất biến "không
+`Date.now()`" của repo này — và không có gì trong run cần thứ tự wall-clock. Vì lý do đó
+`meta.json` không có trường thời điểm.
+
+Từ lúc `run start`, mọi lệnh kernel chạy trong run đó **tự ghi artefact của nó vào đây qua
+`writeOwned`** — hàm duy nhất được phép ghi vào `.wos/run/<id>/`, ghi file và cập nhật
+`manifest.json` (danh sách sha256 của mọi file kernel đã ghi) trong cùng một lời gọi. Agent
+không được ghi trực tiếp vào thư mục này. `verifyManifest` đọc lại `manifest.json` và so hash:
+file đã đổi nội dung → `tampered`; file có trong thư mục nhưng không có trong `manifest.json`
+→ `unknown`; file có trong `manifest.json` nhưng biến mất khỏi thư mục → `missing`. Bất kỳ
+trường hợp nào trong ba trường hợp trên cũng khiến verdict fail.
+
+**Đây là tamper-evidence, không phải tamper-proofing — nói rõ để không overclaim.** Một agent
+đủ quyết tâm có thể sửa lại chính `manifest.json` (chính nó không tự liệt hash của mình vào
+mình được). Lớp chặn thật sự nằm ngoài kernel: CI chạy lại `wos lint` độc lập trên MR (mục 3),
+nên một run bị làm giả không mua được gì ở bước sau. Overclaim một thuộc tính bảo mật tệ hơn
+là thừa nhận khoảng hở này.
 
 ```
 .wos/run/<id>/
-├── meta.json              # kernel ghi: run id, thời điểm, contract hash, glossary hash
+├── manifest.json          # kernel ghi: sha256 của mọi file kernel đã ghi qua writeOwned
+├── meta.json               # kernel ghi: run id, brief hash, contract hash, glossary hash
 ├── lint/000.json          # kernel ghi mỗi lần `wos lint` chạy trong run
 ├── lint/001.json
 ├── budget.json            # kernel tự tính truncation từ char budget + width table

@@ -14,6 +14,7 @@ import { writeBaseline } from './lint/baseline.ts';
 import { buildContextPacket } from './context/packet.ts';
 import { validateBrief } from './delivery/brief.ts';
 import { validateContract } from './delivery/contract.ts';
+import { runStart, runStatus } from './delivery/run.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -74,6 +75,8 @@ export async function main(argv: string[]): Promise<number> {
             'context',
             'brief validate',
             'contract validate',
+            'run start',
+            'run status',
           ],
         }),
       );
@@ -235,6 +238,24 @@ export async function main(argv: string[]): Promise<number> {
       const contractPath = requireString(flags, 'contract');
       const { contract } = validateContract({ contractPath, briefPath, bindings });
       emit(makeEnvelope('contract validate', [], { contract }));
+      return 0;
+    }
+    if (command === 'run start') {
+      const briefPath = requireString(flags, 'brief');
+      const bindingsPath = requireString(flags, 'bindings');
+      const { runId, dir } = runStart({ briefPath, bindingsPath });
+      emit(makeEnvelope('run start', [], { runId, dir }));
+      return 0;
+    }
+    if (command === 'run status') {
+      const bindings = loadBindings(requireString(flags, 'bindings'));
+      const runId = requireString(flags, 'run');
+      // Informational, like `wos index *`: it reports whether the run's
+      // manifest still verifies, it does not itself gate a build. `wos
+      // delivery validate` (Task 5) is the command that turns a tampered
+      // manifest into a failing exit code.
+      const status = runStatus(runId, bindings.root);
+      emit(makeEnvelope('run status', [], { status }));
       return 0;
     }
     throw new InputError(`unknown command: ${command}`);
