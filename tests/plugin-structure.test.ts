@@ -293,7 +293,7 @@ test('plugin declares exactly the expected set of skills', () => {
 test('plugin declares exactly the expected set of commands', () => {
   assert.deepEqual(
     listEntries(join(PLUGIN_ROOT, 'commands')),
-    ['copy-generate.md', 'copy-learn.md', 'copy-why.md'],
+    ['copy-audit.md', 'copy-generate.md', 'copy-learn.md', 'copy-why.md'],
     'the command set changed -- update this expected list in the same commit, or a deleted command would pass silently',
   );
 });
