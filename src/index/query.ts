@@ -1,6 +1,6 @@
 import { tokenize } from '../corpus/tokenize.ts';
 import { makeEnvelope, type Envelope } from '../envelope.ts';
-import { openDb } from './schema.ts';
+import { openDbReadOnly } from './schema.ts';
 import { jaccard } from './similarity.ts';
 
 type StringRow = {
@@ -14,7 +14,7 @@ type StringRow = {
 
 export function queryTerm(dbPath: string, term: string): Envelope {
   const tokens = tokenize(term);
-  const db = openDb(dbPath);
+  const db = openDbReadOnly(dbPath);
   try {
     if (tokens.length === 0) {
       return makeEnvelope('index query', [], { term, occurrences: [] });
@@ -49,7 +49,7 @@ export function queryTerm(dbPath: string, term: string): Envelope {
 
 export function querySimilar(dbPath: string, text: string, threshold: number): Envelope {
   const needle = new Set(tokenize(text));
-  const db = openDb(dbPath);
+  const db = openDbReadOnly(dbPath);
   try {
     const rows = db
       .prepare('SELECT id, product, locale, file, key, text FROM strings ORDER BY id')

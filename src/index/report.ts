@@ -3,7 +3,7 @@ import { placeholderNames } from '../corpus/placeholder.ts';
 import { tokenize } from '../corpus/tokenize.ts';
 import { makeEnvelope, type Envelope, type Finding } from '../envelope.ts';
 import { InputError } from '../errors.ts';
-import { openDb } from './schema.ts';
+import { openDbReadOnly } from './schema.ts';
 import { clusterDocs } from './similarity.ts';
 
 // How many texts of an oversized cluster to quote in the report. The full key
@@ -64,10 +64,24 @@ export function buildReport(
     throw new InputError(`max cluster size must be an integer >= 1, got ${maxClusterSize}`);
   }
   const bindings = loadBindings(bindingsPath);
-  const db = openDb(dbPath);
+  const db = openDbReadOnly(dbPath);
   let rows: Row[];
   let product: string;
   try {
+    // A merged multi-product index (src/index/merge.ts) writes a 'products'
+    // meta row instead of 'product', and every table below is keyed on `key`
+    // alone -- two products sharing a key would silently collide (last row
+    // wins), hiding real findings like a locale one product has and another
+    // is missing. Refuse outright rather than report something wrong: single-
+    // product reporting is the only shape this function's tables support.
+    const productsMeta = db.prepare('SELECT v FROM meta WHERE k = ?').get('products') as
+      | { v: string }
+      | undefined;
+    if (productsMeta !== undefined) {
+      throw new InputError(
+        `index report does not support a merged multi-product index (products: ${productsMeta.v}): rebuild with a single --bindings`,
+      );
+    }
     rows = db
       .prepare(
         'SELECT id, locale, file, key, text, char_len, component_type FROM strings ORDER BY id',

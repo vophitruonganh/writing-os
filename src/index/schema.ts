@@ -34,6 +34,21 @@ export function openDb(path: string): DatabaseSync {
   return new DatabaseSync(path);
 }
 
+// `node:sqlite` creates the file at `path` the moment a writable connection
+// opens one that does not exist yet -- fine for build.ts/merge.ts, which mean
+// to create a db, but wrong for every read path (query.ts, report.ts, and the
+// MCP server's corpus_search), which spec §4.2/§6 both promise never write to
+// disk. `readOnly: true` refuses instead of creating, so a caller with a
+// typo'd or client-supplied path gets an error, not a new empty database.
+export function openDbReadOnly(path: string): DatabaseSync {
+  try {
+    return new DatabaseSync(path, { readOnly: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new InputError(`cannot open index read-only: ${path}: ${message}`);
+  }
+}
+
 export function createSchema(db: DatabaseSync): void {
   db.exec(DDL);
 }

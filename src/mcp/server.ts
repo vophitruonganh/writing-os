@@ -122,9 +122,10 @@ function glossaryLookup(rawArgs: unknown): Envelope {
 
 // -------- tool: corpus_search --------
 // `mode: 'term'` wraps `wos index query --term`; `mode: 'similar'` wraps
-// `wos index query --similar`. Both open the db read-only in effect (only
-// SELECTs run, and query.ts already closes the connection in a `finally`),
-// matching every other tool here: a search never writes to the index.
+// `wos index query --similar`. Both open the db through
+// schema.ts's openDbReadOnly, which refuses instead of creating a file when
+// `db` does not exist -- matching every other tool here: a search never
+// writes to the index, or to anything else on disk.
 function corpusSearch(rawArgs: unknown): Envelope {
   const args = asArgs(rawArgs);
   const dbPath = requireStringArg(args, 'db');
@@ -289,11 +290,14 @@ function resolveId(request: JsonRpcRequest): JsonRpcId {
   return typeof request.id === 'string' || typeof request.id === 'number' ? request.id : null;
 }
 
-// One line of stdin in, one JSON-RPC response out -- never throws. Malformed
-// JSON, an unrecognised method, or a kernel function raising InputError all
-// resolve to an error *response*, never an uncaught exception, which is what
-// keeps the readline loop in runServer (below) alive to answer the next line
-// instead of taking the whole process down on one bad request.
+// One line of stdin in, at most one JSON-RPC response out -- never throws.
+// Malformed JSON, an unrecognised method, or a kernel function raising
+// InputError all resolve to an error *response*, never an uncaught
+// exception, which is what keeps the readline loop in runServer (below)
+// alive to answer the next line instead of taking the whole process down on
+// one bad request. A Notification (no "id" member) always resolves to
+// `null` -- runServer already treats `null` as "write nothing" -- since
+// JSON-RPC 2.0 forbids replying to one at all, even an invalid one.
 export function handleLine(line: string): JsonRpcResponse | null {
   const trimmed = line.trim();
   if (trimmed.length === 0) return null;
@@ -305,6 +309,15 @@ export function handleLine(line: string): JsonRpcResponse | null {
     return fail(null, PARSE_ERROR, 'invalid JSON');
   }
 
+  // JSON-RPC 2.0 sec 4.1: a Notification is a Request object with no "id"
+  // member at all (not merely `id: null`), and "The Server MUST NOT reply
+  // to a Notification, not even one that is invalid." Every real MCP client
+  // sends `notifications/initialized` immediately after `initialize`;
+  // before this check the server answered it with an error response
+  // carrying `id: null`, which the official MCP TypeScript SDK treats as a
+  // transport error since no request it sent has that id.
+  if (!('id' in request)) return null;
+
   const id = resolveId(request);
   try {
     if (typeof request.method !== 'string') {
@@ -313,6 +326,11 @@ export function handleLine(line: string): JsonRpcResponse | null {
     switch (request.method) {
       case 'initialize':
         return handleInitialize(id);
+      case 'ping':
+        // The MCP spec requires servers to answer ping. There is no kernel
+        // function behind this one -- it is transport-level liveness, not a
+        // tool call -- so it is the one case that returns a bare `{}`.
+        return ok(id, {});
       case 'tools/list':
         // `call` is deliberately dropped from the wire response -- it is a
         // function, not JSON, and a client has no use for it; the tool is

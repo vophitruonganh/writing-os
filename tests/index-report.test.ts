@@ -4,7 +4,9 @@ import { rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildIndex } from '../src/index/build.ts';
+import { buildMergedIndex } from '../src/index/merge.ts';
 import { buildReport } from '../src/index/report.ts';
+import { InputError } from '../src/errors.ts';
 
 const BINDINGS = 'tests/fixtures/corpus/writing/bindings.jsonc';
 let dbPath = '';
@@ -99,4 +101,24 @@ test('rejects a cluster cap that is not a positive integer', () => {
   for (const bad of [0, -1, 2.5, Number.NaN]) {
     assert.throws(() => buildReport(dbPath, BINDINGS, 0.6, 1, bad), /max cluster size/);
   }
+});
+
+// Regression: buildReport keyed every lookup on `key` alone, so a merged
+// multi-product index (src/index/merge.ts, spec §7.2) silently dropped real
+// findings whenever two products shared a key -- e.g. a key missing a
+// locale in one product was masked by the same key having every locale in
+// the other. Refusing outright is safer than reporting a wrong answer.
+test('refuses to report over a merged multi-product index', () => {
+  const mergedPath = join(mkdtempSync(join(tmpdir(), 'wos-report-merged-')), 'merged.db');
+  buildMergedIndex({
+    bindingsPaths: [
+      'tests/fixtures/newproduct/writing/bindings.jsonc',
+      'tests/fixtures/product-b/writing/bindings.jsonc',
+    ],
+    dbPath: mergedPath,
+  });
+  assert.throws(
+    () => buildReport(mergedPath, 'tests/fixtures/newproduct/writing/bindings.jsonc', 0.6, 1),
+    (error: unknown) => error instanceof InputError && /merged multi-product index/.test(error.message),
+  );
 });

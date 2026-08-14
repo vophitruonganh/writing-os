@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { InputError } from '../src/errors.ts';
 import { runStart } from '../src/delivery/run.ts';
 import { submitCandidates, submitCurator } from '../src/delivery/submit.ts';
 import { checkBudget } from '../src/delivery/budget.ts';
@@ -224,7 +225,105 @@ test('readLedger raises InputError naming the line number of a malformed entry',
   assert.throws(() => readLedger(path), /malformed ledger entry at line 2/);
 });
 
+// Regression: any valid JSON scalar (a bare number, string, or null) parsed
+// without error and flowed out typed as LedgerReceipt, collapsing "corrupt"
+// into "well-formed but not matching" for any downstream filter by briefId.
+test('readLedger rejects a line that is valid JSON but not a receipt shape', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wos-ledger-scalar-'));
+  const path = join(root, 'memory.jsonl');
+  writeFileSync(path, '42\n"just a string"\nnull\n');
+  assert.throws(() => readLedger(path), /malformed ledger entry at line 1/);
+});
+
+test('readLedger rejects an empty object', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wos-ledger-empty-obj-'));
+  const path = join(root, 'memory.jsonl');
+  writeFileSync(path, '{}\n');
+  assert.throws(() => readLedger(path), /malformed ledger entry at line 1/);
+});
+
+test('readLedger rejects a receipt whose verdict is not one of the three known names', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wos-ledger-bad-verdict-'));
+  const path = join(root, 'memory.jsonl');
+  const bad = {
+    briefId: 'brief-a',
+    runId: 'aaaaaaaaaaaa',
+    verdict: 'MAYBE',
+    glossaryHash: 'sha256:aaa',
+    locales: ['en'],
+    failedConditions: [],
+    priorSessions: 0,
+  };
+  writeFileSync(path, JSON.stringify(bad) + '\n');
+  assert.throws(() => readLedger(path), /malformed ledger entry at line 1/);
+});
+
 test('readLedger on a path that does not exist yet returns an empty array', () => {
   const root = mkdtempSync(join(tmpdir(), 'wos-ledger-missing-'));
   assert.deepEqual(readLedger(join(root, 'memory.jsonl')), []);
+});
+
+// Regression: appendReceipt joined bindings.root with bindings.ledger with no
+// containment check, so a ledger path pointing inside .wos/run/<id>/ would
+// append a JSONL receipt after a run artefact's closing brace and corrupt the
+// tamper-evident manifest Phase D's honesty argument rests on.
+test('appendReceipt refuses a ledger path inside the kernel-owned .wos/ directory', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wos-ledger-wos-'));
+  const bindings = { ...makeLedgerBindings(root), ledger: '.wos/run/some-run/manifest.json' };
+  assert.throws(
+    () => appendReceipt(bindings, {
+      briefId: 'brief-a',
+      runId: 'aaaaaaaaaaaa',
+      verdict: 'QUALIFIED',
+      glossaryHash: 'sha256:aaa',
+      locales: ['en'],
+      failedConditions: [],
+      priorSessions: 0,
+    }),
+    (error: unknown) => error instanceof InputError && /\.wos\//.test(error.message),
+  );
+  assert.equal(existsSync(join(root, '.wos')), false);
+});
+
+// Regression: `ledger: "../../../etc/whatever"` resolved and wrote outside
+// the product root entirely, with nothing catching it beyond "is a
+// non-empty string" at config-load time (src/config/bindings.ts).
+test('appendReceipt refuses a ledger path that escapes the product root', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wos-ledger-escape-'));
+  const bindings = { ...makeLedgerBindings(root), ledger: '../../../outside.jsonl' };
+  assert.throws(
+    () => appendReceipt(bindings, {
+      briefId: 'brief-a',
+      runId: 'aaaaaaaaaaaa',
+      verdict: 'QUALIFIED',
+      glossaryHash: 'sha256:aaa',
+      locales: ['en'],
+      failedConditions: [],
+      priorSessions: 0,
+    }),
+    (error: unknown) => error instanceof InputError && /product root/.test(error.message),
+  );
+});
+
+// Regression: an fs failure inside appendReceipt (e.g. a path component that
+// is a file, not a directory) propagated as a bare "EEXIST: ..." message
+// that never named the `ledger` field, so a QUALIFIED delivery came back as
+// an unexplained ERROR/exit 2 with no way to tell the ledger caused it.
+test('appendReceipt names the ledger field when the underlying write fails', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wos-ledger-blocked-'));
+  writeFileSync(join(root, 'blocked'), 'this is a file, not a directory');
+  const bindings = { ...makeLedgerBindings(root), ledger: 'blocked/memory.jsonl' };
+  assert.throws(
+    () => appendReceipt(bindings, {
+      briefId: 'brief-a',
+      runId: 'aaaaaaaaaaaa',
+      verdict: 'QUALIFIED',
+      glossaryHash: 'sha256:aaa',
+      locales: ['en'],
+      failedConditions: [],
+      priorSessions: 0,
+    }),
+    (error: unknown) =>
+      error instanceof InputError && /cannot append to ledger blocked\/memory\.jsonl/.test(error.message),
+  );
 });

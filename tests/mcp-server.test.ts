@@ -172,6 +172,42 @@ test('a blank line produces no response', () => {
   assert.equal(handleLine('   '), null);
 });
 
+// Regression: JSON-RPC 2.0 sec 4.1 forbids replying to a Notification (a
+// Request object with no "id" member) at all, even to report an error. This
+// server used to answer every real MCP client's post-initialize
+// notifications/initialized with an error carrying id: null, which the
+// official MCP TypeScript SDK treats as a transport error.
+test('a notification (no id member) produces no response, even for an unknown method', () => {
+  assert.equal(handleLine('{"jsonrpc":"2.0","method":"notifications/initialized"}'), null);
+  assert.equal(handleLine('{"jsonrpc":"2.0","method":"not/a/real/method"}'), null);
+});
+
+test('ping is answered, as the MCP spec requires', () => {
+  const raw = handleLine(request(13, 'ping'));
+  assert.ok(raw !== null);
+  const response = raw as JsonRpcResult;
+  assert.deepEqual(response.result, {});
+});
+
+// Process-level: a spawned server fed initialize, then the
+// notifications/initialized notification real MCP clients send right after,
+// then a real request, must emit exactly two response lines -- not three.
+test('wos mcp serve emits no response line for a notification', () => {
+  const input = [
+    request(1, 'initialize'),
+    '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+    request(2, 'tools/list'),
+    '',
+  ].join('\n');
+  const result = spawnSync('node', [resolve('src/cli.ts'), 'mcp', 'serve'], {
+    input,
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0);
+  const lines = result.stdout.trim().split('\n').filter((l) => l.length > 0);
+  assert.equal(lines.length, 2, `expected exactly two JSON-RPC responses, got:\n${result.stdout}`);
+});
+
 test('no tool call writes anything to disk', () => {
   const before1 = readdirSync('tests/fixtures/newproduct', { recursive: true }).sort();
   const dbBefore = readdirSync(dbDir).sort();
@@ -185,6 +221,26 @@ test('no tool call writes anything to disk', () => {
   const dbAfter = readdirSync(dbDir).sort();
   assert.deepEqual(after1, before1, 'a tool call wrote into the fixture product directory');
   assert.deepEqual(dbAfter, dbBefore, 'a tool call wrote a new file next to the corpus db');
+});
+
+// Regression: the prior version of this test only diffed readdirSync of two
+// directories that already existed, so it could never observe corpus_search
+// creating a brand-new sqlite file at a client-chosen path that did not
+// exist yet -- exactly what node:sqlite's DatabaseSync does by default.
+// This drives the same path through the JSON-RPC tool call, not queryTerm
+// directly, so it proves the MCP wiring itself, not just the query layer.
+test('corpus_search against a nonexistent db path errors and creates nothing', () => {
+  const freshDir = mkdtempSync(join(tmpdir(), 'wos-mcp-fresh-'));
+  const missing = join(freshDir, 'nonexistent.db');
+
+  const raw = handleLine(
+    request(30, 'tools/call', { name: 'corpus_search', arguments: { db: missing, query: 'hello' } }),
+  );
+  const response = raw as JsonRpcError;
+  assert.ok(response.error !== undefined, 'expected a JSON-RPC error, not a created database');
+  assert.deepEqual(readdirSync(freshDir), [], 'corpus_search must not create a file at a missing db path');
+
+  rmSync(freshDir, { recursive: true, force: true });
 });
 
 // Process-level: the real `wos mcp serve` entry point wired in src/cli.ts,

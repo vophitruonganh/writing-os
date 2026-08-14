@@ -207,7 +207,7 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos index build --bindings <f1> --bindings <f2>...` | Lặp `--bindings` để build một index hợp nhất nhiều sản phẩm trong một file SQLite; mỗi bindings đọc corpus riêng (đã sort locale/file/key), nối theo đúng thứ tự `--bindings` trên dòng lệnh, nên hai lần build cùng tham số cho ra cùng nội dung — cột `product` đã có sẵn từ Phase A phân biệt hàng nào của sản phẩm nào | F |
 | `wos index query` | Query index: term frequency, cluster, drift | A |
 | `wos index query --similar <text>` | Tìm string đã tồn tại gần giống — chống tạo trùng | A |
-| `wos index report` | Báo cáo inconsistency để human ratify | A |
+| `wos index report` | Báo cáo inconsistency để human ratify; từ chối chạy trên index đã merge nhiều sản phẩm (`meta.products`, xem dòng `index build --bindings <f1> --bindings <f2>...` trên) vì mọi bảng đều key theo `key` một mình — merge sẽ làm hai sản phẩm cùng key đè lên nhau và giấu mất finding thật; exit `2` | A |
 | `wos index report --max-cluster-size` | Chặn cụm gần trùng phình quá ngưỡng ratify được (mặc định 8) | A |
 | `wos glossary compile` | Compile chuỗi inheritance thành glossary phẳng đã resolve, kèm provenance | B |
 | `wos glossary compile --bindings <f1> --bindings <f2>...` | Compile riêng glossary của từng sản phẩm rồi chạy `term/cross-product-drift` giữa chúng: cùng `id` term nhưng `canonical` khác nhau ở một locale thì bắn finding, nêu tên cả hai sản phẩm và cả hai canonical; severity đọc từ `lint.severity` của bindings đầu tiên trên dòng lệnh (mặc định `warn`); `--out` không dùng được ở chế độ này vì không rõ ghi glossary của sản phẩm nào — exit `2`. Luôn thông tin, không gate (§4.1) | F |
@@ -663,15 +663,20 @@ Wrapper mỏng trên kernel + corpus index, cho surface ngoài Claude Code. Tool
 **Đã build (`src/mcp/server.ts`, chạy qua `wos mcp serve`, §4.2).** Giao thức JSON-RPC 2.0
 qua `node:readline` trên stdin/stdout, newline-delimited (khung truyền của MCP stdio transport,
 không cần header `Content-Length`, không cần dependency) — đúng ràng buộc zero runtime
-dependencies. Hỗ trợ `initialize`, `tools/list`, `tools/call`. Mỗi trong 4 tool là một lệnh gọi
+dependencies. Hỗ trợ `initialize`, `ping`, `tools/list`, `tools/call`. Tuân JSON-RPC 2.0 §4.1: một
+Notification (request không có field `id`) không bao giờ nhận response, kể cả khi method không
+tồn tại — client MCP thật luôn gửi `notifications/initialized` ngay sau `initialize`, và trả lỗi
+cho request đó bị SDK MCP chính thức coi là transport error. Mỗi trong 4 tool là một lệnh gọi
 thẳng vào hàm kernel đã có test riêng, không phát minh logic mới trong file MCP:
 
 - `glossary_lookup` — gọi `compileGlossary`; tra theo `id` (khớp tuyệt đối) hoặc theo `text`
   (khớp tuyệt đối trên mọi `canonical.<locale>`, cùng cách plugin/commands/copy-why.md hướng
   dẫn người làm tay ở bước 2) — không suy đoán concept theo ngữ nghĩa (nguyên tắc 2)
 - `corpus_search` — gọi `queryTerm`/`querySimilar` (`mode: "term"` mặc định, `"similar"` nhận
-  thêm `threshold`); index mở chỉ để `SELECT`, đóng lại trong `finally` ngay trong `index/query.ts`
-  đã có sẵn, không lệnh nào ghi vào index
+  thêm `threshold`); index mở qua `openDbReadOnly` (`index/schema.ts`) — `readOnly: true` khiến
+  `node:sqlite` từ chối thay vì tạo file khi `db` chưa tồn tại, nên một path client tự chọn không
+  bao giờ tạo ra file mới trên đĩa; đóng lại trong `finally` ngay trong `index/query.ts` đã có sẵn,
+  không lệnh nào ghi vào index
 - `lint_text` — gọi `lintAdhocText` (`src/lint/run.ts`, hàm mới, entry-point lint thứ ba bên
   cạnh corpus-mode và run-mode): chạy rule engine trên đúng một string ad hoc, không đọc corpus,
   không có run directory, không `writeOwned`. Dùng lại `RUN_RULES` (loại `i18n/missing-locale`)
