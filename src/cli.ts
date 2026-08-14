@@ -2,13 +2,15 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { InputError } from './errors.ts';
-import { emit, makeEnvelope } from './envelope.ts';
+import { emit, makeEnvelope, type Finding } from './envelope.ts';
 import { loadBindings } from './config/bindings.ts';
 import { buildIndex } from './index/build.ts';
+import { buildMergedIndex } from './index/merge.ts';
 import { queryTerm, querySimilar } from './index/query.ts';
 import { buildReport, DEFAULT_MAX_CLUSTER_SIZE } from './index/report.ts';
 import { renderMarkdown } from './index/markdown.ts';
 import { compileGlossary } from './glossary/compile.ts';
+import { crossProductDriftRule } from './lint/rules/term-cross.ts';
 import { runLint, runLintForRun } from './lint/run.ts';
 import { baselineStatus, loadBaseline, pruneBaseline, writeBaseline } from './lint/baseline.ts';
 import { buildContextPacket } from './context/packet.ts';
@@ -23,11 +25,22 @@ import { checkKey } from './delivery/keys.ts';
 export type ParsedArgs = {
   positionals: string[];
   flags: Record<string, string | boolean>;
+  // Every string-valued occurrence of a long flag, in argv order. `flags`
+  // alone only ever keeps the last occurrence (unchanged, so every existing
+  // caller of requireString behaves exactly as before) -- this is what lets
+  // a command opt in to accepting the same flag more than once (`--bindings
+  // a --bindings b`, spec §4.2/§7.2's multi-product `index build`) without
+  // changing what a single occurrence means anywhere else.
+  repeatedFlags: Record<string, string[]>;
 };
 
 export function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
   const flags: Record<string, string | boolean> = {};
+  const repeatedFlags: Record<string, string[]> = {};
+  const pushRepeated = (name: string, value: string): void => {
+    (repeatedFlags[name] ??= []).push(value);
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (!arg.startsWith('-')) {
@@ -40,18 +53,22 @@ export function parseArgs(argv: string[]): ParsedArgs {
     const body = arg.slice(2);
     const eq = body.indexOf('=');
     if (eq >= 0) {
-      flags[body.slice(0, eq)] = body.slice(eq + 1);
+      const name = body.slice(0, eq);
+      const value = body.slice(eq + 1);
+      flags[name] = value;
+      pushRepeated(name, value);
       continue;
     }
     const next = argv[i + 1];
     if (next !== undefined && !next.startsWith('--')) {
       flags[body] = next;
+      pushRepeated(body, next);
       i++;
     } else {
       flags[body] = true;
     }
   }
-  return { positionals, flags };
+  return { positionals, flags, repeatedFlags };
 }
 
 export function requireString(flags: Record<string, string | boolean>, name: string): string {
@@ -62,9 +79,21 @@ export function requireString(flags: Record<string, string | boolean>, name: str
   return value;
 }
 
+// Sibling of requireString for flags a command accepts more than once. Reads
+// from `repeatedFlags`, not `flags`, so a single occurrence and N
+// occurrences both resolve the same way (`flags` would silently drop every
+// occurrence but the last).
+export function requireStrings(repeatedFlags: Record<string, string[]>, name: string): string[] {
+  const values = repeatedFlags[name];
+  if (values === undefined || values.length === 0) {
+    throw new InputError(`missing required flag: --${name}`);
+  }
+  return values;
+}
+
 export async function main(argv: string[]): Promise<number> {
   try {
-    const { positionals, flags } = parseArgs(argv);
+    const { positionals, flags, repeatedFlags } = parseArgs(argv);
     const command = positionals.join(' ');
     if (command === '' || flags.help === true) {
       emit(
@@ -92,10 +121,17 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     if (command === 'index build') {
-      const envelope = buildIndex({
-        bindingsPath: requireString(flags, 'bindings'),
-        dbPath: requireString(flags, 'out'),
-      });
+      // A single `--bindings` keeps buildIndex's existing, separately-tested
+      // path untouched; two or more switch to the merged builder (spec
+      // §7.2) so the `product` column strings already carried can span
+      // several products in one SQLite file, deterministically in
+      // --bindings order.
+      const bindingsPaths = requireStrings(repeatedFlags, 'bindings');
+      const dbPath = requireString(flags, 'out');
+      const envelope =
+        bindingsPaths.length === 1
+          ? buildIndex({ bindingsPath: bindingsPaths[0]!, dbPath })
+          : buildMergedIndex({ bindingsPaths, dbPath });
       emit(envelope);
       return 0;
     }
@@ -143,26 +179,62 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     if (command === 'glossary compile') {
-      const bindings = loadBindings(requireString(flags, 'bindings'));
-      const glossary = compileGlossary(bindings);
-      if (typeof flags.out === 'string') {
-        writeFileSync(flags.out, JSON.stringify(glossary, null, 2) + '\n');
+      const bindingsPaths = requireStrings(repeatedFlags, 'bindings');
+      if (bindingsPaths.length === 1) {
+        const bindings = loadBindings(bindingsPaths[0]!);
+        const glossary = compileGlossary(bindings);
+        if (typeof flags.out === 'string') {
+          writeFileSync(flags.out, JSON.stringify(glossary, null, 2) + '\n');
+          emit(
+            makeEnvelope('glossary compile', [], {
+              product: bindings.product,
+              hash: glossary.hash,
+              terms: glossary.terms.length,
+              out: flags.out,
+            }),
+          );
+          return 0;
+        }
         emit(
           makeEnvelope('glossary compile', [], {
             product: bindings.product,
-            hash: glossary.hash,
-            terms: glossary.terms.length,
-            out: flags.out,
+            glossary,
           }),
         );
         return 0;
       }
+      // Two or more --bindings: each product's own glossary is still a
+      // single-bindings call away, so this branch reports only what
+      // repeating --bindings buys -- term/cross-product-drift (spec §4.3),
+      // config-tunable via the first (primary) product's bindings.lint
+      // .severity, the same "first bindings governs anything singular"
+      // convention `index build`'s merged meta uses for products order.
+      if (typeof flags.out === 'string') {
+        throw new InputError(
+          '--out is not supported with multiple --bindings: ambiguous which product\'s glossary to write',
+        );
+      }
+      const compiled = bindingsPaths.map((path) => {
+        const bindings = loadBindings(path);
+        return { bindings, glossary: compileGlossary(bindings) };
+      });
+      const primary = compiled[0]!.bindings;
+      const severity =
+        primary.lint.severity[crossProductDriftRule.id] ?? crossProductDriftRule.defaultSeverity;
+      const findings: Finding[] =
+        severity === 'off'
+          ? []
+          : crossProductDriftRule
+              .check(compiled.map(({ bindings, glossary }) => ({ product: bindings.product, glossary })))
+              .map((finding) => ({ ...finding, severity }));
       emit(
-        makeEnvelope('glossary compile', [], {
-          product: bindings.product,
-          glossary,
+        makeEnvelope('glossary compile', findings, {
+          products: compiled.map((c) => c.bindings.product),
         }),
       );
+      // Informational like `wos index *`: cross-product drift is something a
+      // human ratifies across products, not a build gate -- spec §4.1
+      // reserves exit 1 for `lint` and `* validate`.
       return 0;
     }
     if (command === 'lint') {

@@ -1,0 +1,16 @@
+// Product layer for product-b (Phase F task F4). "sign-out" repeats
+// newproduct's exact override -- same concept, same canonical, no drift.
+// "checkout" is defined independently here with a different Vietnamese
+// canonical than newproduct's "Thanh toán" -- same concept, different term,
+// drift.
+[
+  {
+    "id": "sign-out",
+    "canonical": { "vi": "Đăng xuất" },
+    "forbidden": { "vi": ["Thoát"] }
+  },
+  {
+    "id": "checkout",
+    "canonical": { "en": "Checkout", "vi": "Trả tiền" }
+  }
+]

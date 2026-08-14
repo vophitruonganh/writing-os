@@ -204,11 +204,13 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | Command | Chức năng | Phase |
 |---|---|---|
 | `wos index build` | Build corpus index (SQLite) từ i18n files | A |
+| `wos index build --bindings <f1> --bindings <f2>...` | Lặp `--bindings` để build một index hợp nhất nhiều sản phẩm trong một file SQLite; mỗi bindings đọc corpus riêng (đã sort locale/file/key), nối theo đúng thứ tự `--bindings` trên dòng lệnh, nên hai lần build cùng tham số cho ra cùng nội dung — cột `product` đã có sẵn từ Phase A phân biệt hàng nào của sản phẩm nào | F |
 | `wos index query` | Query index: term frequency, cluster, drift | A |
 | `wos index query --similar <text>` | Tìm string đã tồn tại gần giống — chống tạo trùng | A |
 | `wos index report` | Báo cáo inconsistency để human ratify | A |
 | `wos index report --max-cluster-size` | Chặn cụm gần trùng phình quá ngưỡng ratify được (mặc định 8) | A |
 | `wos glossary compile` | Compile chuỗi inheritance thành glossary phẳng đã resolve, kèm provenance | B |
+| `wos glossary compile --bindings <f1> --bindings <f2>...` | Compile riêng glossary của từng sản phẩm rồi chạy `term/cross-product-drift` giữa chúng: cùng `id` term nhưng `canonical` khác nhau ở một locale thì bắn finding, nêu tên cả hai sản phẩm và cả hai canonical; severity đọc từ `lint.severity` của bindings đầu tiên trên dòng lệnh (mặc định `warn`); `--out` không dùng được ở chế độ này vì không rõ ghi glossary của sản phẩm nào — exit `2`. Luôn thông tin, không gate (§4.1) | F |
 | `wos baseline write` | Ghi baseline từ findings hiện tại, khoá theo hash text | B |
 | `wos baseline status --bindings <f> --baseline <f>` | Đếm entry theo rule, báo bao nhiêu entry stale (string đã bị xoá hoặc sửa, không còn khớp finding hiện tại); chỉ báo cáo, luôn exit 0 | E |
 | `wos baseline write --prune --bindings <f> --baseline <f> --out <f>` | Đọc baseline ở `--baseline`, bỏ đúng các entry stale, ghi lại vào `--out`; không đọc lại findings để thêm entry mới — chỉ co lại, không bao giờ phình | E |
@@ -238,7 +240,13 @@ fixture từ corpus thật** (Phase A cung cấp). Danh sách dưới là ứng 
 **term-lint** (data: glossary đã compile)
 - `term/forbidden-synonym` — dùng term bị cấm thay vì canonical
 - `term/canonical-casing` — sai casing của canonical term
-- `term/cross-product-drift` — cùng concept khác term giữa các sản phẩm (cần unified index, Phase F)
+- `term/cross-product-drift` — cùng `id` glossary term nhưng `canonical` khác nhau ở một locale
+  giữa các sản phẩm (Phase F, task F4, đã build). "Cùng concept" quyết định bởi `id`, không suy
+  luận theo ngữ nghĩa. So sánh trực tiếp trên glossary đã compile của từng sản phẩm — **không**
+  cần đọc unified SQLite index (index đó chỉ chứa `strings`/`tokens`, không chứa glossary); ghi
+  chú "cần unified index" ở v1 là mô tả trước khi build, không còn đúng với cách rule chạy. Không
+  nằm trong `REGISTRY` của `wos lint` vì không có một `RuleContext` đơn sản phẩm để chạy trên —
+  gọi qua `wos glossary compile` lặp `--bindings` (§4.2)
 
 **content-lint** (data: `knowledge/packs/*/banned-phrases.jsonc`, **không nằm trong `src/`**)
 - `content/placeholder` — lorem ipsum, TODO, `xxx`, `[placeholder]`
@@ -723,6 +731,19 @@ qua `--index <path>`; mặc định dùng index local của repo hiện tại n�
 Hệ quả: index là stateful component phải maintain (ADR 3 đã chấp nhận trade-off này).
 Index không tự động refresh thì mọi kết luận drift là stale — job phải có alert khi fail.
 
+**Cập nhật Phase F (task F4, đã build):** `wos index build` lặp `--bindings` (§4.2) là phần
+kernel-side của "index hợp nhất" — build một SQLite chứa `strings`/`tokens` của nhiều sản phẩm
+cùng lúc, cột `product` đã có sẵn phân biệt hàng nào của ai, deterministic theo đúng thứ tự
+`--bindings` trên dòng lệnh. Repo `writing-corpus` riêng + scheduled job kéo i18n hằng đêm ở trên
+**vẫn chưa build** — cần pilot repo thật, nằm trong danh sách "Still blocked" của Phase E-F. Chạy
+`wos index build` lặp `--bindings` tay là cách dùng được ngay trong lúc chờ.
+
+Tên mục này ("nhà của cross-product drift") không còn đúng nghĩa đen: `term/cross-product-drift`
+(§4.3) so sánh trực tiếp glossary đã compile của từng sản phẩm, không đọc bảng nào của index hợp
+nhất — index này chỉ có `strings`/`tokens`/`meta`, không có cột glossary. Giữ mục này vì index
+hợp nhất vẫn là hạ tầng đúng cho các việc cross-product khác (near-duplicate liên sản phẩm, ví
+dụ), chỉ riêng term drift thì không cần nó.
+
 ---
 
 ## 8. Delivery pipeline (runtime flow của /copy-generate, Phase D)
@@ -818,11 +839,16 @@ vẫn xanh dù baseline còn hàng nghìn dòng.
 
 ### Phase F — Cross-product + MCP
 
-- Repo `writing-corpus` + scheduled job build unified index
-- `term/cross-product-drift` chạy trên index hợp nhất 4 sản phẩm
+- `wos index build` lặp `--bindings` build index hợp nhất nhiều sản phẩm trong một SQLite
+  (task F4, đã build trên fixture: `tests/fixtures/newproduct` + `tests/fixtures/product-b`)
+- `term/cross-product-drift` (task F4, đã build) so sánh glossary đã compile của từng sản phẩm
+  qua `wos glossary compile` lặp `--bindings`, không cần index hợp nhất ở trên (§7.2 giải thích
+  vì sao) — vẫn còn nợ: chưa chạy trên 4 sản phẩm thật, chỉ 2 fixture
+- Repo `writing-corpus` + scheduled job build unified index hằng đêm — **chưa build**, cần pilot
+  repo thật (§7.2, "Still blocked")
 - Optional: embedding index local + MCP server (mục 6)
 
-**DoD:** báo cáo drift cross-product đầu tiên trên dữ liệu thật.
+**DoD:** báo cáo drift cross-product đầu tiên trên dữ liệu thật — chưa đạt, mới có trên fixture.
 
 ---
 

@@ -112,3 +112,72 @@ test('main returns 2 and emits an error envelope for an unknown command', async 
   assert.equal(envelope.verdict, 'ERROR');
   assert.match(envelope.meta.message, /unknown command: bogus/);
 });
+
+// --- Task F4: repeated --bindings on `index build` / `glossary compile` ---
+
+const NEWPRODUCT_BINDINGS = 'tests/fixtures/newproduct/writing/bindings.jsonc';
+const PRODUCT_B_BINDINGS = 'tests/fixtures/product-b/writing/bindings.jsonc';
+
+test('`index build` with a single --bindings still returns the single-product envelope shape', async () => {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'wos-cli-index-')), 'corpus.db');
+  const { exitCode, stdout } = await captureStdout(() =>
+    main(['index', 'build', '--bindings', NEWPRODUCT_BINDINGS, '--out', dbPath]),
+  );
+  assert.equal(exitCode, 0);
+  const envelope = JSON.parse(stdout) as { meta: { product: string } };
+  assert.equal(envelope.meta.product, 'newproduct');
+});
+
+test('`index build` with two --bindings merges both products into one index', async () => {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'wos-cli-index-merge-')), 'corpus.db');
+  const { exitCode, stdout } = await captureStdout(() =>
+    main([
+      'index',
+      'build',
+      '--bindings',
+      NEWPRODUCT_BINDINGS,
+      '--bindings',
+      PRODUCT_B_BINDINGS,
+      '--out',
+      dbPath,
+    ]),
+  );
+  assert.equal(exitCode, 0);
+  const envelope = JSON.parse(stdout) as { meta: { products: string[]; strings: number } };
+  assert.deepEqual(envelope.meta.products, ['newproduct', 'product-b']);
+  assert.ok(envelope.meta.strings > 0);
+});
+
+test('`glossary compile` with two --bindings reports term/cross-product-drift findings', async () => {
+  const { exitCode, stdout } = await captureStdout(() =>
+    main(['glossary', 'compile', '--bindings', NEWPRODUCT_BINDINGS, '--bindings', PRODUCT_B_BINDINGS]),
+  );
+  assert.equal(exitCode, 0);
+  const envelope = JSON.parse(stdout) as {
+    meta: { products: string[] };
+    findings: { rule: string; severity: string; data?: { term?: string } }[];
+  };
+  assert.deepEqual(envelope.meta.products, ['newproduct', 'product-b']);
+  const checkoutFinding = envelope.findings.find((f) => f.data?.term === 'checkout');
+  assert.ok(checkoutFinding, 'expected a checkout drift finding');
+  assert.equal(checkoutFinding!.rule, 'term/cross-product-drift');
+  assert.equal(checkoutFinding!.severity, 'warn');
+});
+
+test('`glossary compile` with two --bindings and --out is rejected as ambiguous', async () => {
+  const { exitCode, stdout } = await captureStdout(() =>
+    main([
+      'glossary',
+      'compile',
+      '--bindings',
+      NEWPRODUCT_BINDINGS,
+      '--bindings',
+      PRODUCT_B_BINDINGS,
+      '--out',
+      '/tmp/wos-should-not-write.json',
+    ]),
+  );
+  assert.equal(exitCode, 2);
+  const envelope = JSON.parse(stdout) as { meta: { message: string } };
+  assert.match(envelope.meta.message, /--out is not supported with multiple --bindings/);
+});

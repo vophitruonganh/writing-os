@@ -1,0 +1,8 @@
+{
+  "auth": {
+    "signOut": "Đăng xuất"
+  },
+  "cart": {
+    "cta": { "checkout": "Trả tiền" }
+  }
+}

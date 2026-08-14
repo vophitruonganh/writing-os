@@ -1,0 +1,22 @@
+{
+  // Second product for Phase F task F4 (cross-product drift + merged
+  // index). Paired against tests/fixtures/newproduct: "sign-out" matches
+  // newproduct's product-layer override exactly (no drift), "checkout"
+  // diverges on canonical.vi (drift), and neither product defines the
+  // other's product-specific term ("loyalty-points" stays newproduct-only).
+  "product": "product-b",
+  "locales": ["en", "vi"],
+  "i18n": [
+    { "path": "locales/{locale}/*.json", "format": "nested-json" }
+  ],
+  "componentMap": {
+    "cta": "*.cta.*"
+  },
+  "budgets": { "cta": 25 },
+  "glossary": {
+    "layers": [
+      "../../../knowledge/factory/glossary.jsonc",
+      "writing/glossary.jsonc"
+    ]
+  }
+}
