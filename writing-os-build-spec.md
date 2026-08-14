@@ -685,6 +685,21 @@ Wrapper mỏng trên kernel + corpus index, cho surface ngoài Claude Code. Tool
 }
 ```
 
+**`memory.jsonl` — decision ledger (Phase F, task F1, shipped).** `wos delivery validate` là writer
+duy nhất: mỗi lần lệnh chạy tới một verdict cuối cùng (`QUALIFIED` lẫn hai verdict reject), kernel
+append đúng một dòng JSON vào ledger — bản thân ledger chỉ nhớ thành công thì không trả lời được
+"tại sao bị reject" cho `/copy-why` (F2). Đường dẫn đọc từ field `ledger` trong `bindings.jsonc`,
+tính tương đối `root` (giống `soul`/`toneMatrix`) — giá trị quy ước là `"writing/memory.jsonl"`,
+khớp cây thư mục ở trên. Field vắng mặt (`null`, mặc định) nghĩa là sản phẩm chưa bật ledger:
+không ghi gì, không lỗi — cùng hợp đồng "vắng = chưa cấu hình" như `soul`/`content.pack`. Receipt
+gồm `briefId`, `runId`, `verdict`, `glossaryHash`, `locales`, `failedConditions` (chỉ id, không
+kèm `detail`), `priorSessions`. **Không có trường thời điểm** — thứ tự trong file chính là thứ tự,
+đúng bất biến "không `Date.now()`" đã áp cho run id (§4.5). Ghi qua `appendFileSync`, không qua
+`writeOwned`, vì ledger sống ở `writing/`, ngoài phạm vi `.wos/run/<id>/` mà `writeOwned` sở hữu —
+đây là choke point tương đương của riêng ledger (`src/delivery/ledger.ts`), append-only, không bao
+giờ rewrite dòng đã ghi. Một dòng hỏng (không parse được JSON) khiến reader ném lỗi kèm số dòng,
+không âm thầm bỏ qua — một ledger không đáng tin từng phần thì không đáng tin.
+
 `key_naming` (field thực tế trong `bindings.jsonc` là `keyNaming`, cùng camelCase với
 `componentMap`/`evidenceRefPatterns` đã build ở Phase A/B — ví dụ trên giữ nguyên phần chưa
 build để không lẫn với những gì Phase D thực sự đọc) là mục v1 thiếu: Phase D cần sinh key
@@ -720,8 +735,11 @@ raw request
   → wos budget check --run <id>      # kernel tự tính truncation, ghi budget.json
   → @copy-curator  →  wos run submit --curator
   → wos delivery validate <id>       # kernel emit verdict CHỈ từ artefact nó sở hữu
+                                     # cùng lệnh này append receipt vào memory.jsonl nếu
+                                     # bindings có cấu hình `ledger` (Phase F, task F1,
+                                     # mục 7.1) — cả verdict QUALIFIED lẫn hai verdict
+                                     # reject đều ghi, không chỉ nhánh thành công
   → QUALIFIED → ghi i18n files → hook cảnh báo → MR → CI chặn
-  → learning receipt vào memory.jsonl   # hoãn: chưa phase nào ghi vào ledger này (mục 7.1)
 ```
 
 ---

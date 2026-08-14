@@ -20,6 +20,7 @@ function makeBindings(root: string, layers: string[]): Bindings {
     toneMatrix: null,
     evidenceRefPatterns: [],
     keyNaming: null,
+    ledger: null,
     root,
   };
 }

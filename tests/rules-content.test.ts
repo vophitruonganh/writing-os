@@ -103,6 +103,7 @@ function makeBindings(root: string, pack: string | null): Bindings {
     toneMatrix: null,
     evidenceRefPatterns: [],
     keyNaming: null,
+    ledger: null,
     root,
   };
 }

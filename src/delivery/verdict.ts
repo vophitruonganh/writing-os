@@ -42,6 +42,7 @@ import type { Finding } from '../envelope.ts';
 import { readJsonRecord } from './brief.ts';
 import type { ManifestVerification, RunMeta } from './run.ts';
 import { manifestCandidateHashes, runStatus, siblingRunIds, writeOwned } from './run.ts';
+import { appendReceipt } from './ledger.ts';
 
 export type VerdictName = 'QUALIFIED' | 'DRAFT_WITH_CONCERNS' | 'BLOCKED_BY_EVIDENCE';
 
@@ -566,6 +567,21 @@ export function validateDelivery(options: {
   // prior corruption -- verifyManifest still reports every previously-known
   // bad path on the next call regardless of what gets added afterward.
   writeOwned(dir, 'qualification-record.json', JSON.stringify(record, null, 2) + '\n');
+
+  // Task F1: one receipt per terminal verdict, rejections included -- see
+  // src/delivery/ledger.ts's header comment for why a ledger of only
+  // successes teaches nothing. Written after the qualification record
+  // above, from the same `conditions`/`verdict`/`priorSessions` values, so
+  // the two can never disagree about what this validate call decided.
+  appendReceipt(bindings, {
+    briefId: meta.briefId,
+    runId: options.runId,
+    verdict,
+    glossaryHash: meta.glossaryHash,
+    locales: meta.locales,
+    failedConditions: conditions.filter((c) => !c.ok).map((c) => c.id),
+    priorSessions,
+  });
 
   const findings: Finding[] = conditions
     .filter((c) => !c.ok)

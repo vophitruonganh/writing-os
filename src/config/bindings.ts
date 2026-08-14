@@ -65,6 +65,13 @@ export type Bindings = {
   // bindings.jsonc exists to carry instead of src/.
   evidenceRefPatterns: string[];
   keyNaming: KeyNaming | null;
+  // Spec §7.1's `writing/memory.jsonl`: relative to `root`, read by
+  // `wos delivery validate` (src/delivery/ledger.ts) to decide where to
+  // append a receipt. `null` means "no ledger configured" -- same
+  // absent-until-adopted contract as `soul`/`toneMatrix` above -- and the
+  // ledger writer treats that as nothing to do, not an error, so a product
+  // that has not opted into `/copy-why` (Phase F2) yet is not forced to.
+  ledger: string | null;
   root: string;
 };
 
@@ -117,6 +124,7 @@ export function loadBindings(path: string): Bindings {
     toneMatrix: asOptionalPath(parsed.toneMatrix, path, 'toneMatrix'),
     evidenceRefPatterns: asStringArray(parsed.evidenceRefPatterns, path, 'evidenceRefPatterns'),
     keyNaming: asKeyNaming(parsed.keyNaming, path),
+    ledger: asOptionalPath(parsed.ledger, path, 'ledger'),
     root: dirname(dirname(path)),
   };
 }
