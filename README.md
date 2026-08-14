@@ -6,6 +6,12 @@ calls, no network calls, and has zero runtime dependencies. See
 [`writing-os-build-spec.md`](writing-os-build-spec.md) for the architecture and
 [`CLAUDE.md`](CLAUDE.md) for the invariants a test enforces.
 
+## Where to start
+
+- **[`docs/USAGE.md`](docs/USAGE.md)** — how to use it: onboard a product, learn an existing corpus, turn the gate on, write copy through the plugin, and a command reference with real flags. Read section 10 first if you are planning a rollout: it lists what does not work yet.
+- **[`docs/GUIDELINES.md`](docs/GUIDELINES.md)** — how a team operates it: who decides what, severity policy, baseline discipline, and what `QUALIFIED` does and does not claim.
+- **[`writing-os-build-spec.md`](writing-os-build-spec.md)** — architecture, invariants, and the reasoning behind each decision.
+
 ## Commands
 
 ```bash
