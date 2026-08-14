@@ -372,7 +372,13 @@ hoặc lệch hash là `manifest.json` bị `tampered`. Repro ở trên, chạy 
 verdict không còn `QUALIFIED` (test tái hiện: `tests/delivery-verdict.test.ts`, "Phase E-F review
 finding 1 repro"). Khoảng hở còn lại là khoảng hở gốc dịch sang sidecar: sidecar cũng không tự
 chứng thực cho chính nó, nên một kẻ giả mạo sửa cả `manifest.json` lẫn sidecar cùng lúc, tự nhất
-quán, trước khi bất kỳ ai chạy `verifyManifest`, vẫn qua được ở máy riêng không ai thấy. Lớp bù
+quán, trước khi bất kỳ ai chạy `verifyManifest`, vẫn qua được ở máy riêng không ai thấy. Đây
+không phải suy luận: `tests/delivery-forgery.test.ts` dựng một run bẩn thật, sửa nhất quán cả
+`lint/000.json`, `budget.json`, `manifest.json` **và** sidecar, rồi khẳng định verdict ra
+`QUALIFIED`. Test đó cố ý khẳng định **giới hạn**, không phải khẳng định một lớp bảo vệ — nó là
+dây bẫy: ngày nào ai đó đóng được khoảng hở, test sẽ đỏ, và đó là lúc xoá test cùng cập nhật mục
+này, không phải lúc nới assertion. Nó tồn tại vì câu hỏi này từng được trả lời bằng tay ba lần
+ra ba kết quả khác nhau trước khi có ai viết nó xuống. Lớp bù
 cho khoảng hở còn lại đó không nằm trong kernel — CI đối chiếu hash trong trailer commit với
 `manifest.json` đã commit (task E3, §3), một giá trị nằm ngoài payload agent kiểm soát trực tiếp
 khi soạn commit. Xem lại quyết định này nếu một đường khai thác vượt qua cả sidecar lẫn trailer
