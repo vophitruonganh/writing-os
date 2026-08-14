@@ -73,7 +73,11 @@ test('every rule in the registry is named somewhere in the spec', () => {
 // than one corpus. Checking only REGISTRY let it ship unmentioned, so scan
 // the rule sources too — a rule is a rule wherever it is dispatched from.
 test('every rule id declared under src/lint/rules is named in the spec', () => {
-  const declared = new Set<string>();
+  // Scanning the sources catches rules the registry does not hold; unioning
+  // with the registry catches rules whose id the scan cannot see because it
+  // is not written as a literal in that directory. Neither view alone is
+  // complete, and the union is what "every rule that ships" means.
+  const declared = new Set<string>(REGISTRY.map((r) => r.id));
   for (const file of readdirSync('src/lint/rules')) {
     if (!file.endsWith('.ts')) continue;
     const source = readFileSync(join('src/lint/rules', file), 'utf8');
@@ -81,7 +85,10 @@ test('every rule id declared under src/lint/rules is named in the spec', () => {
       declared.add(match[1]!);
     }
   }
-  assert.ok(declared.size >= REGISTRY.length, 'parsed fewer rule ids than the registry holds');
+  assert.ok(
+    declared.size > REGISTRY.length,
+    'the scan added nothing to the registry, so it is not testing anything the previous test does not',
+  );
   const undocumented = [...declared].sort().filter((id) => !SPEC.includes(id));
   assert.deepEqual(undocumented, [], 'these rule ids ship but the spec never mentions them');
 });
