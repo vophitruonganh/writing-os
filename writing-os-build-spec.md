@@ -294,10 +294,19 @@ file đã đổi nội dung → `tampered`; file có trong thư mục nhưng kh�
 → `unknown`; file có trong `manifest.json` nhưng biến mất khỏi thư mục → `missing`. Bất kỳ
 trường hợp nào trong ba trường hợp trên cũng khiến verdict fail.
 
-**Đây là tamper-evidence, không phải tamper-proofing — nói rõ để không overclaim.** Một agent
-đủ quyết tâm có thể sửa lại chính `manifest.json` (chính nó không tự liệt hash của mình vào
-mình được). Đo thật: sửa `lint/000.json` rồi tính lại hai giá trị sha256 vào `manifest.json` —
-khoảng năm dòng script — là đủ đưa một run bẩn về `QUALIFIED` với không condition nào đỏ.
+**Đây là tamper-evidence, không phải tamper-proofing — nói rõ để không overclaim.** Khoảng hở
+cấu trúc là có thật và không xoá được bằng cách nào khác: `manifest.json` không tự chứng thực
+cho chính nó, vì nó không liệt được hash của mình vào mình.
+
+**Nhưng đến hiện tại chưa tái hiện được một phép giả mạo thành công nào.** Script sửa
+`lint/000.json` rồi tính lại toàn bộ sha256 vào `manifest.json`, chạy trên run directory sạch,
+bị chặn ở ba condition: `manifest/intact`, `lint/covers-current-candidates`, và
+`budget/covers-current-candidates` — vì hai condition sau ràng buộc báo cáo với đúng bytes
+candidate, nên chỉ sửa manifest là chưa đủ. Một lần đo trước đó cho kết quả ngược lại, nhưng
+lần đó chạy trên thư mục run chưa được dọn sạch nên không dùng làm bằng chứng được.
+
+Kết luận đúng mức: khoảng hở cấu trúc còn đó, chưa có đường khai thác nào tái hiện được, và
+lớp bù ở CI vẫn chỉ bù được một phần (xem ngay dưới). Đóng nó lại vẫn nằm trong Phase E.
 
 **Lớp bù ở CI chỉ bù được một phần, và phần nào thì phải nói rõ.** CI chạy lại `wos lint` độc
 lập trên corpus của MR, nên nó tái dựng được các điều kiện họ `lint/*`. Nó **không** tái dựng
@@ -337,7 +346,7 @@ hợp đồng với người đọc kết quả reject, và có test chặn lệ
 | `contract/matches-run` | File `--contract` đúng là contract đã ghim | `meta.json.contractHash` — **kernel ghim ở lần submit đầu** |
 | `lint/latest-round-clean` | Vòng lint mới nhất không còn finding mức `error` | `lint/<n>.json` — **kernel ghi** |
 | `lint/covers-current-candidates` | Báo cáo lint nói về đúng bytes candidate hiện tại | hash candidate nhúng trong báo cáo — **kernel tính** |
-| `lint/repair-rounds-within-cap` | `repair_rounds ≤ 3` | đếm file trong `lint/` — **kernel đếm** |
+| `lint/repair-rounds-within-cap` | `repair_rounds ≤ 3` | đếm file trong `lint/` của run này **và mọi run anh em cùng `briefId`** — **kernel đếm** |
 | `candidates/all-contract-locales-present` | Mọi locale bắt buộc đều có candidate | `meta.json.locales` (từ brief đã validate) — **kernel ghi**, không đọc `contract.locales` |
 | `budget/checked-and-within-limit` | Truncation đã kiểm và không vượt | `budget.json` — **kernel tính** |
 | `budget/covers-current-candidates` | Báo cáo budget nói về đúng bytes candidate hiện tại | hash candidate nhúng trong báo cáo — **kernel tính** |
@@ -364,6 +373,15 @@ verdict nào để phát. `BLOCKED_BY_EVIDENCE` dành cho trường hợp eviden
 
 **Repair loop:** mỗi vòng sửa **tất cả** finding, không phải "finding tệ nhất" như v1 — với 5
 finding và cap 3 vòng thì cách của v1 không bao giờ hội tụ.
+
+**Khuyết tật đã biết của cap, phải sửa ở Phase E.** Cap cộng dồn theo `briefId` để chặn việc
+`run start` lại nhằm reset bộ đếm. Hệ quả ngoài ý muốn: nó cộng dồn **vĩnh viễn**. Đo thật —
+bốn lần chạy hoàn toàn trung thực trên cùng một brief, mỗi lần đúng một vòng lint sạch: ba lần
+đầu `QUALIFIED`, lần thứ tư `DRAFT_WITH_CONCERNS` vì `rounds=4`. Một brief từng được làm bốn
+lần thì không bao giờ đạt được nữa, kể cả khi copy hoàn hảo. Cap lẽ ra bound số vòng sửa
+**trong một lần giao hàng**, không phải bound cả vòng đời của một brief. Hướng sửa: đếm theo
+phiên giao hàng (`run start` mở phiên mới thì bộ đếm mới), và chống reset bằng cách khác — ví
+dụ ghi số phiên đã mở vào record để người review thấy, thay vì cấm luôn.
 
 ### 4.6 Baseline ratchet
 
