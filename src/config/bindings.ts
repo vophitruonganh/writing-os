@@ -24,6 +24,14 @@ export type GlossarySection = { layers: string[]; componentTags: Record<string, 
 // path a product never asked for.
 export type ContentSection = { pack: string | null };
 
+// Placeholder names (bare, without braces) that a given locale may legitimately
+// omit even when another locale carries them. `{plural}` is the motivating
+// case: English inflects with it, Vietnamese does not mark number at all, so
+// `i18n/missing-variable` fired at `error` on eight correct strings the first
+// time it saw a real corpus. Which languages inflect is a domain fact, so it
+// is declared here rather than known by `src/`.
+export type PlaceholderSection = { optionalIn: Record<string, string[]> };
+
 // Per-rule severity overrides. Only the *shape* is validated here (an
 // object of rule id -> one of the three severities) -- checking that each
 // id actually names a known rule needs the active rule set (the real
@@ -49,6 +57,7 @@ export type Bindings = {
   glossary: GlossarySection;
   lint: LintSection;
   content: ContentSection;
+  placeholders: PlaceholderSection;
   // Both relative to `root`, both optional, absent meaning "not written yet"
   // rather than an error -- a product adopting the tool mid-flight must get
   // a useful context packet (empty charter, null tone) before it has
@@ -120,6 +129,7 @@ export function loadBindings(path: string): Bindings {
     glossary: asGlossarySection(parsed.glossary, path),
     lint: asLintSection(parsed.lint, path),
     content: asContentSection(parsed.content, path),
+    placeholders: asPlaceholderSection(parsed.placeholders, path),
     soul: asOptionalPath(parsed.soul, path, 'soul'),
     toneMatrix: asOptionalPath(parsed.toneMatrix, path, 'toneMatrix'),
     evidenceRefPatterns: asStringArray(parsed.evidenceRefPatterns, path, 'evidenceRefPatterns'),
@@ -208,6 +218,29 @@ function asLintSection(value: unknown, path: string): LintSection {
     }
   }
   return { severity: severity as Record<string, Severity> };
+}
+
+function asPlaceholderSection(value: unknown, path: string): PlaceholderSection {
+  if (value === undefined || value === null) return { optionalIn: {} };
+  if (!isPlainObject(value)) {
+    throw new InputError(`${path}: placeholders must be an object`);
+  }
+  const raw = (value as Record<string, unknown>).optionalIn;
+  if (raw === undefined || raw === null) return { optionalIn: {} };
+  if (!isPlainObject(raw)) {
+    throw new InputError(`${path}: placeholders.optionalIn must be an object`);
+  }
+  const optionalIn: Record<string, string[]> = {};
+  for (const locale of Object.keys(raw as Record<string, unknown>).sort()) {
+    const names = (raw as Record<string, unknown>)[locale];
+    if (!Array.isArray(names) || names.some((n) => typeof n !== 'string' || n.length === 0)) {
+      throw new InputError(
+        `${path}: placeholders.optionalIn.${locale} must be an array of non-empty placeholder names`,
+      );
+    }
+    optionalIn[locale] = [...(names as string[])].sort();
+  }
+  return { optionalIn };
 }
 
 function asContentSection(value: unknown, path: string): ContentSection {

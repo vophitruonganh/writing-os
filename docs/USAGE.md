@@ -66,6 +66,7 @@ Với bấy nhiêu, `wos index *` và `wos lint` đã chạy được. Các trư
 | `soul` | đường dẫn `writing/soul.md` — voice charter | context packet trả charter rỗng |
 | `toneMatrix` | đường dẫn `writing/tone-matrix.jsonc` | tone trả `null` |
 | `keyNaming` | quy ước đặt key mới cho `wos key check` | **`key check` từ chối chạy với exit 2** kèm thông báo rõ, chứ không chạy nửa vời |
+| `placeholders.optionalIn` | placeholder mà một locale được phép vắng, ví dụ `{"vi": ["plural"]}` | `i18n/missing-variable` báo lỗi cả khi locale đó vốn không cần placeholder ấy |
 | `evidenceRefPatterns` | regex cho mã ticket dùng làm evidence | evidence bắt buộc phải là file tồn tại |
 | `ledger` | đường dẫn ledger, ví dụ `writing/memory.jsonl` | **không có mặc định** — không khai là không ghi gì, và `/copy-why` không có gì đọc |
 

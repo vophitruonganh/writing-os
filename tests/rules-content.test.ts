@@ -99,6 +99,7 @@ function makeBindings(root: string, pack: string | null): Bindings {
     glossary: { layers: [], componentTags: {} },
     lint: { severity: {} },
     content: { pack },
+    placeholders: { optionalIn: {} },
     soul: null,
     toneMatrix: null,
     evidenceRefPatterns: [],

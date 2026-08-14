@@ -274,6 +274,12 @@ fixture từ corpus thật** (Phase A cung cấp). Danh sách dưới là ứng 
   component type, không phải hằng số toàn cục** — button chặt hơn body text nhiều. Giá trị
   khởi tạo lấy từ phân phối thật đo ở Phase A, không đặt tay
 - `i18n/concatenation-trap` — string kết thúc lửng để nối chuỗi runtime (anti-pattern)
+- **`placeholders.optionalIn` trong bindings** — khai tên placeholder (không kèm ngoặc) mà một
+  locale được phép vắng dù locale khác có. Ca thúc đẩy: `{plural}`. Tiếng Anh chia số nhiều bằng
+  nó, tiếng Việt không đánh dấu số nhiều, nên lần đầu `i18n/missing-variable` chạy trên corpus
+  thật nó phát 8 finding mức `error` trên 8 chuỗi hoàn toàn đúng. Không hạ rule xuống `warn` —
+  thiếu `{count}` vẫn là lỗi thật, ship ra một câu thủng. Ngôn ngữ nào chia số nhiều là tri thức
+  domain nên nó nằm ở bindings, không nằm ở `src/`
 - `i18n/duplicate-key` — cùng một key định nghĩa ở nhiều file cho cùng một locale. Không có
   trong danh sách gốc; phát sinh khi build Phase B vì glob nhiều file cho một locale khiến
   key trùng bị nuốt âm thầm theo kiểu last-wins

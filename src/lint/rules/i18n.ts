@@ -78,6 +78,13 @@ function checkMissingVariable(ctx: RuleContext): RuleFinding[] {
           // against the other locale's single {count} is not a parity
           // violation -- only a placeholder missing outright is.
           if (otherVars.has(variable)) continue;
+          // Some placeholders are grammatical markers rather than data, and
+          // whether a language needs one is a property of that language, not
+          // a mistake: English inflects with `{plural}`, Vietnamese does not
+          // mark number at all. A product declares those per locale in
+          // bindings, so the kernel never has to know which languages inflect.
+          // Config carries bare names; the finding carries the braced form.
+          if (isOptionalIn(ctx.bindings, other, variable)) continue;
           findings.push({
             rule: 'i18n/missing-variable',
             message: `placeholder ${variable} present in ${base} but missing in ${other}`,
@@ -90,6 +97,12 @@ function checkMissingVariable(ctx: RuleContext): RuleFinding[] {
     }
   }
   return findings;
+}
+
+function isOptionalIn(bindings: RuleContext['bindings'], locale: string, variable: string): boolean {
+  const names = bindings.placeholders.optionalIn[locale];
+  if (names === undefined) return false;
+  return names.includes(variable.replace(/^\{|\}$/g, ''));
 }
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

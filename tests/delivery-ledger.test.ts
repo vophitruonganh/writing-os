@@ -117,6 +117,7 @@ function makeLedgerBindings(root: string): Bindings {
     glossary: { layers: [], componentTags: {} },
     lint: { severity: {} },
     content: { pack: null },
+    placeholders: { optionalIn: {} },
     soul: null,
     toneMatrix: null,
     evidenceRefPatterns: [],
