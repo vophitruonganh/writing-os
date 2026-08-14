@@ -209,8 +209,10 @@ export function runLint(options: {
 // rule exists to answer for a run -- does every contract locale have a
 // candidate at all -- is spec §4.5's own verdict row, answered directly by
 // scanning `candidates/` (Task 5), not by running this rule against drafts
-// that were never meant to line up 1:1 across locale.
-const RUN_RULES = REGISTRY.filter((rule) => rule.id !== 'i18n/missing-locale');
+// that were never meant to line up 1:1 across locale. Exported because
+// lintAdhocText (below) shares the exact same reasoning for a single ad hoc
+// string: one string is, by construction, its own single-locale island.
+export const RUN_RULES = REGISTRY.filter((rule) => rule.id !== 'i18n/missing-locale');
 
 const LINT_ROUND_FILE = /^(\d{3})\.json$/;
 
@@ -320,4 +322,64 @@ export function runLintForRun(options: {
   writeOwned(dir, `lint/${String(index).padStart(3, '0')}.json`, JSON.stringify(envelope, null, 2) + '\n');
 
   return { envelope, errorCount, warnCount, index };
+}
+
+// Lints exactly one ad hoc string -- no corpus read, no run directory, no
+// disk write. This is the third lint entry point (corpus-mode `runLint`,
+// run-mode `runLintForRun`, and this one), and exists because spec §6's MCP
+// server needs a genuine kernel function to call for its `lint_text` tool
+// rather than reimplementing rule-engine plumbing itself: "no workflow logic
+// in the transport" (the plan's Task F5) means the linting itself has to
+// live here, in the kernel, not in src/mcp/server.ts.
+export function lintAdhocText(options: {
+  bindingsPath: string;
+  text: string;
+  componentType?: string;
+  locale?: string;
+  // Test-only escape hatch, mirroring runLint's and runLintForRun's own.
+  rules?: Rule[];
+}): { envelope: Envelope; errorCount: number; warnCount: number } {
+  const bindings = loadBindings(options.bindingsPath);
+  const rules = options.rules ?? RUN_RULES;
+  rejectUnknownRuleIds(bindings, rules);
+
+  const locale = options.locale ?? bindings.locales[0]!;
+  if (!bindings.locales.includes(locale)) {
+    throw new InputError(`locale not configured in bindings: ${locale}`);
+  }
+  // Unlike wos context's --component-type, an unrecognised componentType
+  // here is not rejected: length/over-budget and the style-en rules already
+  // treat "no budget/group configured for this type" as "nothing to check"
+  // rather than an error (see length.ts's own comment), so a caller probing
+  // a not-yet-registered component type gets an honest "no rule fired" back
+  // instead of a hard failure.
+  const componentType = options.componentType ?? null;
+
+  const glossary = compileGlossary(bindings);
+  const content = loadContentPack(bindings);
+  const target: LintTarget = {
+    product: bindings.product,
+    locale,
+    // Not a real i18n source path -- filterByFile-style file matching (see
+    // runLint above) never runs over this single-target mode, so nothing
+    // downstream depends on this string resolving to an actual corpus file.
+    file: 'mcp/lint-text',
+    key: 'adhoc',
+    text: options.text.normalize('NFC'),
+    componentType,
+  };
+  const ctx: RuleContext = { bindings, glossary, targets: [target], content };
+  const findings = executeRules(ctx, rules);
+  const { errorCount, warnCount } = countBySeverity(findings);
+
+  const envelope = makeEnvelope('lint_text', findings, {
+    product: bindings.product,
+    componentType,
+    locale,
+    errorCount,
+    warnCount,
+    glossaryHash: glossary.hash,
+  });
+
+  return { envelope, errorCount, warnCount };
 }

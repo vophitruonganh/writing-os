@@ -228,6 +228,7 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos budget check --run <id> --brief <f> --contract <f>` | Tính truncation cho candidates đã nộp so với budget hiệu lực (nhỏ hơn giữa `contract.length_budget.chars_max` và `bindings.budgets[component_type]`), đếm code point trên text đã NFC; ghi `budget.json` qua `writeOwned`; từ chối ghi nếu run chưa có candidate nào | D |
 | `wos delivery validate --run <id> --bindings <f> --brief <f> --contract <f>` | Emit verdict từ artefact trong run directory | D |
 | `wos key check --bindings <f> --key <k> [--text <t>] [--index <f>]` | Validate key đề xuất theo `bindings.keyNaming.pattern`/`slugMaxWords`; nếu có `--text` và `--index` trỏ tới index đã build, báo string gần trùng đã tồn tại (dùng lại similarity code Phase A) để writer tái dùng key thay vì thêm từ đồng nghĩa. Không có `--index` thì phần similarity báo "unavailable", không throw | D |
+| `wos mcp serve` | Mở stdio JSON-RPC server (Model Context Protocol), đọc newline-delimited JSON từ stdin, ghi response ra stdout; expose đúng 4 tool đọc theo §6 (`glossary_lookup`, `corpus_search`, `lint_text`, `context_packet`), mỗi tool gọi thẳng một hàm kernel đã có test riêng, không thêm workflow/verdict logic; JSON lỗi hay tool không tồn tại trả JSON-RPC error, không throw, tiến trình sống tiếp; không tool nào ghi ra đĩa | F |
 
 Lưu ý `wos delivery validate` nhận **run id**, không nhận file JSON do agent nộp. Đây là hệ quả
 trực tiếp của nguyên tắc 1.
@@ -653,11 +654,35 @@ liệt kê plugin; team add bằng `/plugin marketplace add <git-url>`.
 
 ---
 
-## 6. Artifact 3 — MCP server (Phase F, optional)
+## 6. Artifact 3 — MCP server (Phase F, task F5, đã build)
 
 Wrapper mỏng trên kernel + corpus index, cho surface ngoài Claude Code. Tools expose:
 `glossary_lookup`, `corpus_search`, `lint_text`, `context_packet`.
 **Không** đưa workflow/verdict logic vào MCP — nó chỉ là transport khác của kernel.
+
+**Đã build (`src/mcp/server.ts`, chạy qua `wos mcp serve`, §4.2).** Giao thức JSON-RPC 2.0
+qua `node:readline` trên stdin/stdout, newline-delimited (khung truyền của MCP stdio transport,
+không cần header `Content-Length`, không cần dependency) — đúng ràng buộc zero runtime
+dependencies. Hỗ trợ `initialize`, `tools/list`, `tools/call`. Mỗi trong 4 tool là một lệnh gọi
+thẳng vào hàm kernel đã có test riêng, không phát minh logic mới trong file MCP:
+
+- `glossary_lookup` — gọi `compileGlossary`; tra theo `id` (khớp tuyệt đối) hoặc theo `text`
+  (khớp tuyệt đối trên mọi `canonical.<locale>`, cùng cách plugin/commands/copy-why.md hướng
+  dẫn người làm tay ở bước 2) — không suy đoán concept theo ngữ nghĩa (nguyên tắc 2)
+- `corpus_search` — gọi `queryTerm`/`querySimilar` (`mode: "term"` mặc định, `"similar"` nhận
+  thêm `threshold`); index mở chỉ để `SELECT`, đóng lại trong `finally` ngay trong `index/query.ts`
+  đã có sẵn, không lệnh nào ghi vào index
+- `lint_text` — gọi `lintAdhocText` (`src/lint/run.ts`, hàm mới, entry-point lint thứ ba bên
+  cạnh corpus-mode và run-mode): chạy rule engine trên đúng một string ad hoc, không đọc corpus,
+  không có run directory, không `writeOwned`. Dùng lại `RUN_RULES` (loại `i18n/missing-locale`)
+  vì lý do y hệt run-mode: một string đơn lẻ không có locale khác để so
+- `context_packet` — gọi thẳng `buildContextPacket`, cùng hàm `wos context` dùng
+
+Lỗi tool không tồn tại, tham số sai, hay JSON không parse được đều trả về JSON-RPC error object
+(`fail(id, code, message)`), **không bao giờ throw ra ngoài** — server sống tiếp để trả lời dòng
+kế tiếp, kể cả sau một dòng stdin hỏng (test bằng subprocess thật, không chỉ unit test hàm
+thuần). Không tool nào có đường ghi đĩa: cả 4 chỉ đọc file/bindings/index, không hàm nào trong
+đường gọi của chúng chạm `writeOwned` hay `fs.writeFileSync`.
 
 ---
 
@@ -846,7 +871,10 @@ vẫn xanh dù baseline còn hàng nghìn dòng.
   vì sao) — vẫn còn nợ: chưa chạy trên 4 sản phẩm thật, chỉ 2 fixture
 - Repo `writing-corpus` + scheduled job build unified index hằng đêm — **chưa build**, cần pilot
   repo thật (§7.2, "Still blocked")
-- Optional: embedding index local + MCP server (mục 6)
+- MCP server (task F5, đã build): `wos mcp serve` expose 4 tool đọc của mục 6 qua JSON-RPC
+  stdio, zero dependency, không tool nào ghi đĩa — vẫn optional theo nghĩa không sản phẩm nào bắt
+  buộc phải dùng nó, nhưng phần build đã xong
+- Optional, vẫn chưa build: embedding index local
 
 **DoD:** báo cáo drift cross-product đầu tiên trên dữ liệu thật — chưa đạt, mới có trên fixture.
 

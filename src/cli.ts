@@ -21,6 +21,7 @@ import { submitCandidates, submitCurator } from './delivery/submit.ts';
 import { checkBudget } from './delivery/budget.ts';
 import { validateDelivery } from './delivery/verdict.ts';
 import { checkKey } from './delivery/keys.ts';
+import { runServer } from './mcp/server.ts';
 
 export type ParsedArgs = {
   positionals: string[];
@@ -115,6 +116,7 @@ export async function main(argv: string[]): Promise<number> {
             'budget check',
             'delivery validate',
             'key check',
+            'mcp serve',
           ],
         }),
       );
@@ -463,6 +465,16 @@ export async function main(argv: string[]): Promise<number> {
       // weigh and override, not a hard block on proposing the key.
       const errorCount = findings.filter((f) => f.severity === 'error').length;
       return errorCount > 0 ? 1 : 0;
+    }
+    if (command === 'mcp serve') {
+      // Wires readline over stdin/stdout and returns immediately -- the
+      // process itself stays alive because stdin stays open (a normal
+      // long-lived stdio server), the same way returning 0 here does not
+      // cut the event loop short. Spec §6: no workflow/verdict logic lives
+      // past this point, only the four read-only tools src/mcp/server.ts
+      // wraps around already-tested kernel functions.
+      runServer();
+      return 0;
     }
     throw new InputError(`unknown command: ${command}`);
   } catch (error) {
