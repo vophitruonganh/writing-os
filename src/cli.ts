@@ -10,7 +10,7 @@ import { buildReport, DEFAULT_MAX_CLUSTER_SIZE } from './index/report.ts';
 import { renderMarkdown } from './index/markdown.ts';
 import { compileGlossary } from './glossary/compile.ts';
 import { runLint, runLintForRun } from './lint/run.ts';
-import { writeBaseline } from './lint/baseline.ts';
+import { baselineStatus, loadBaseline, pruneBaseline, writeBaseline } from './lint/baseline.ts';
 import { buildContextPacket } from './context/packet.ts';
 import { validateBrief } from './delivery/brief.ts';
 import { validateContract } from './delivery/contract.ts';
@@ -76,6 +76,7 @@ export async function main(argv: string[]): Promise<number> {
             'glossary compile',
             'lint',
             'baseline write',
+            'baseline status',
             'context',
             'brief validate',
             'contract validate',
@@ -197,6 +198,28 @@ export async function main(argv: string[]): Promise<number> {
     if (command === 'baseline write') {
       const bindingsPath = requireString(flags, 'bindings');
       const outPath = requireString(flags, 'out');
+      if (flags.prune !== undefined && flags.prune !== true) {
+        throw new InputError('--prune takes no value');
+      }
+      // `--prune` is a distinct mode, not a modifier on the full write below:
+      // it rewrites an *existing* baseline (spec §4.6's ratchet), dropping
+      // only the entries that no longer match a live finding, so a prune
+      // never folds in a violation the baseline has never seen the way a
+      // full write would.
+      if (flags.prune === true) {
+        const baselinePath = requireString(flags, 'baseline');
+        const existing = loadBaseline(baselinePath);
+        const { envelope, targets } = runLint({ bindingsPath });
+        const { baseline, prunedCount } = pruneBaseline(existing, envelope.findings, targets, outPath);
+        emit(
+          makeEnvelope('baseline write', [], {
+            out: outPath,
+            entries: baseline.entries.length,
+            pruned: prunedCount,
+          }),
+        );
+        return 0;
+      }
       // No --baseline here: a baseline is written from the corpus's current,
       // unfiltered findings -- baselining against an existing baseline would
       // only ever narrow it, never let a ratchet start over.
@@ -208,6 +231,26 @@ export async function main(argv: string[]): Promise<number> {
           entries: baseline.entries.length,
         }),
       );
+      return 0;
+    }
+    if (command === 'baseline status') {
+      const bindingsPath = requireString(flags, 'bindings');
+      const baselinePath = requireString(flags, 'baseline');
+      // loadBaseline raises InputError (exit 2) naming the path when it is
+      // missing or malformed -- status is informational about baseline
+      // *content*, never about a bad invocation, so that stays a hard
+      // failure rather than an empty report.
+      const baseline = loadBaseline(baselinePath);
+      const { envelope, targets } = runLint({ bindingsPath });
+      const status = baselineStatus(baseline, envelope.findings, targets);
+      emit(
+        makeEnvelope('baseline status', [], {
+          baseline: baselinePath,
+          ...status,
+        }),
+      );
+      // Informational like `wos index *` and `wos run status`: staleness is
+      // data for a human to act on with `--prune`, never a gate on its own.
       return 0;
     }
     if (command === 'context') {

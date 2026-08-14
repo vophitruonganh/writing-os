@@ -169,6 +169,8 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos index report --max-cluster-size` | Chặn cụm gần trùng phình quá ngưỡng ratify được (mặc định 8) | A |
 | `wos glossary compile` | Compile chuỗi inheritance thành glossary phẳng đã resolve, kèm provenance | B |
 | `wos baseline write` | Ghi baseline từ findings hiện tại, khoá theo hash text | B |
+| `wos baseline status --bindings <f> --baseline <f>` | Đếm entry theo rule, báo bao nhiêu entry stale (string đã bị xoá hoặc sửa, không còn khớp finding hiện tại); chỉ báo cáo, luôn exit 0 | E |
+| `wos baseline write --prune --bindings <f> --baseline <f> --out <f>` | Đọc baseline ở `--baseline`, bỏ đúng các entry stale, ghi lại vào `--out`; không đọc lại findings để thêm entry mới — chỉ co lại, không bao giờ phình | E |
 | `wos lint --bindings <f>` | Chạy toàn bộ linters trên strings/i18n files | B |
 | `wos lint --baseline <f>` | Chỉ report vi phạm mới so với baseline | B |
 | `wos lint --file <path>` | Lọc report còn đúng một file; lọc sau khi linter đã chạy trên toàn corpus, không lọc input, để rule cross-record (vd `i18n/missing-locale`) không mất finding | C |
@@ -399,6 +401,18 @@ nên không thể dùng baseline để giấu thay đổi.
 
 Lệnh có sẵn từ Phase B nhưng **sản phẩm mới không dùng** (corpus sạch, gate ở `error` ngay).
 Baseline chỉ bật khi rollout sang sản phẩm cũ ở Phase E.
+
+**Ratchet, không phải amnesty vĩnh viễn (Phase E).** Một baseline chỉ phình mà không bao giờ co
+là amnesty đội lốt ratchet. Một entry là **stale** khi không còn finding nào hôm nay khớp với nó
+— vì string bị xoá (rule không còn bắn cho file/key đó nữa) hoặc text đã đổi (chính hash key đã
+làm identity đổi, theo định nghĩa ở trên). `wos baseline status --bindings <f> --baseline <f>`
+đếm entry theo rule và đếm bao nhiêu stale; thuần báo cáo, exit `0` khi baseline đọc được, exit
+`2` khi file baseline không đọc được hoặc sai định dạng (named lỗi kèm path), **không bao giờ**
+exit `1`. `wos baseline write --prune` đọc baseline ở `--baseline`, lọc bỏ đúng các entry stale,
+ghi kết quả vào `--out` — lọc trên entry đã có, không sinh lại từ finding hiện tại, nên prune chỉ
+co lại chứ không bao giờ vô tình nạp thêm một vi phạm baseline chưa từng thấy (đó là việc của
+`wos baseline write` không `--prune`). Prune trên một baseline đã sạch (không entry nào stale) là
+no-op: file ghi ra byte-identical với file đọc vào.
 
 ### 4.7 Bất biến rút ra khi build Phase A
 
