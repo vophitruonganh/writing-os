@@ -296,9 +296,20 @@ trường hợp nào trong ba trường hợp trên cũng khiến verdict fail.
 
 **Đây là tamper-evidence, không phải tamper-proofing — nói rõ để không overclaim.** Một agent
 đủ quyết tâm có thể sửa lại chính `manifest.json` (chính nó không tự liệt hash của mình vào
-mình được). Lớp chặn thật sự nằm ngoài kernel: CI chạy lại `wos lint` độc lập trên MR (mục 3),
-nên một run bị làm giả không mua được gì ở bước sau. Overclaim một thuộc tính bảo mật tệ hơn
-là thừa nhận khoảng hở này.
+mình được). Đo thật: sửa `lint/000.json` rồi tính lại hai giá trị sha256 vào `manifest.json` —
+khoảng năm dòng script — là đủ đưa một run bẩn về `QUALIFIED` với không condition nào đỏ.
+
+**Lớp bù ở CI chỉ bù được một phần, và phần nào thì phải nói rõ.** CI chạy lại `wos lint` độc
+lập trên corpus của MR, nên nó tái dựng được các điều kiện họ `lint/*`. Nó **không** tái dựng
+`budget/checked-and-within-limit`, `budget/covers-current-candidates`, `curator/reviewed`,
+`curator/all-resolved`, `lint/repair-rounds-within-cap`, và
+`candidates/all-contract-locales-present` — sáu điều kiện này chỉ tồn tại trong run directory,
+nên với chúng manifest là lớp duy nhất. Câu "một run bị làm giả không mua được gì ở bước sau"
+chỉ đúng cho nhóm lint.
+
+Đóng khoảng hở này cần lưu hash của chính `manifest.json` ra ngoài thư mục nó mô tả — việc đó
+nằm ở Phase E cùng với job `wos delivery validate` trên CI. Trước khi có cả hai, đây là giới
+hạn đã biết và đã đo, không phải điều chưa nghĩ tới.
 
 ```
 .wos/run/<id>/
