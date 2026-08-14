@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { REGISTRY } from '../src/lint/registry.ts';
 
 // The spec is descriptive: every claim in it must be true of the code. Phase B
@@ -65,6 +66,24 @@ test('every command the CLI dispatches appears in the spec command table', () =>
 test('every rule in the registry is named somewhere in the spec', () => {
   const undocumented = REGISTRY.map((r) => r.id).filter((id) => !SPEC.includes(id));
   assert.deepEqual(undocumented, [], 'these rules ship but the spec never mentions them');
+});
+
+// Not every rule lives in REGISTRY: term/cross-product-drift is wired into
+// multi-bindings `glossary compile` because it needs several products rather
+// than one corpus. Checking only REGISTRY let it ship unmentioned, so scan
+// the rule sources too — a rule is a rule wherever it is dispatched from.
+test('every rule id declared under src/lint/rules is named in the spec', () => {
+  const declared = new Set<string>();
+  for (const file of readdirSync('src/lint/rules')) {
+    if (!file.endsWith('.ts')) continue;
+    const source = readFileSync(join('src/lint/rules', file), 'utf8');
+    for (const match of source.matchAll(/\bid: '([a-z][a-z-]*(?:\/[a-z-]+)+)'/g)) {
+      declared.add(match[1]!);
+    }
+  }
+  assert.ok(declared.size >= REGISTRY.length, 'parsed fewer rule ids than the registry holds');
+  const undocumented = [...declared].sort().filter((id) => !SPEC.includes(id));
+  assert.deepEqual(undocumented, [], 'these rule ids ship but the spec never mentions them');
 });
 
 test('the spec records the severity values the engine actually accepts', () => {
