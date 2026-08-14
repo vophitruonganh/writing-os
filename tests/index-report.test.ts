@@ -51,6 +51,7 @@ test('flags the over-budget checkout button in both locales', () => {
 test('the envelope carries one finding per reported item', () => {
   const { envelope, model } = buildReport(dbPath, BINDINGS, 0.6, 1);
   const expected =
+    model.exactDuplicates.length +
     model.nearDuplicates.length +
     model.oversizedClusters.length +
     model.missingLocale.length +

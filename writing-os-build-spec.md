@@ -209,6 +209,15 @@ Nếu team thấy JSONC khó ratify hơn YAML cho `glossary.jsonc`, đổi sang 
 | `wos index query --similar <text>` | Tìm string đã tồn tại gần giống — chống tạo trùng | A |
 | `wos index report` | Báo cáo inconsistency để human ratify; từ chối chạy trên index đã merge nhiều sản phẩm (`meta.products`, xem dòng `index build --bindings <f1> --bindings <f2>...` trên) vì mọi bảng đều key theo `key` một mình — merge sẽ làm hai sản phẩm cùng key đè lên nhau và giấu mất finding thật; exit `2` | A |
 | `wos index report --max-cluster-size` | Chặn cụm gần trùng phình quá ngưỡng ratify được (mặc định 8) | A |
+
+**Mục exact-duplicate của `index report` (`corpus/exact-duplicate`, mức `warn`).** Cùng một
+chuỗi khai dưới nhiều key trong cùng một locale. Không có canonical nào để chọn — hai chuỗi đã
+giống hệt nhau — nên đây là gộp cơ học, không phải quyết định ratify, và nó đứng **trước** bảng
+term variants trong báo cáo markdown vì làm nó không tốn phán đoán nào.
+
+Mục này sinh ra sau khi chạy trên corpus thật đầu tiên: vòng gom cụm bỏ qua mọi nhóm có
+`distinctTexts < 2` vì "không có gì để ratify", đúng với *quyết định* nhưng sai với *phát hiện* —
+và nó giấu mất 17% số key của corpus đó.
 | `wos glossary compile` | Compile chuỗi inheritance thành glossary phẳng đã resolve, kèm provenance | B |
 | `wos glossary compile --bindings <f1> --bindings <f2>...` | Compile riêng glossary của từng sản phẩm rồi chạy `term/cross-product-drift` giữa chúng: cùng `id` term nhưng `canonical` khác nhau ở một locale thì bắn finding, nêu tên cả hai sản phẩm và cả hai canonical; severity đọc từ `lint.severity` của bindings đầu tiên trên dòng lệnh (mặc định `warn`); `--out` không dùng được ở chế độ này vì không rõ ghi glossary của sản phẩm nào — exit `2`. Luôn thông tin, không gate (§4.1) | F |
 | `wos baseline write` | Ghi baseline từ findings hiện tại, khoá theo hash text | B |

@@ -1,0 +1,8 @@
+{
+  // Fixture cho corpus/exact-duplicate: nhiều key mang đúng cùng một chuỗi.
+  // Tách riêng khỏi các fixture khác để việc thêm bản sao không làm lệch số
+  // finding mà những test khác đã ghim.
+  "product": "exact-dup",
+  "locales": ["en", "vi"],
+  "i18n": [{ "path": "locales/{locale}/*.json", "format": "flat-json" }]
+}

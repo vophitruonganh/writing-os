@@ -1,0 +1,10 @@
+{
+  "dialog.confirm.cancel": "Cancel",
+  "form.actions.cancel": "Cancel",
+  "wizard.step.cancel": "Cancel",
+  "auth.field.password": "Password",
+  "db.field.password": "Password",
+  "settings.title": "Settings",
+  "errors.timeout": "The request timed out. Nothing was saved.",
+  "errors.timeoutRetry": "The request timed out. Nothing was saved yet."
+}

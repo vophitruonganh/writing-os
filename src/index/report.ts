@@ -36,9 +36,20 @@ export type OversizedCluster = {
   sample: { key: string; text: string }[];
 };
 
+// The same text under several keys in one locale. There is no canonical to
+// pick -- the strings are already identical -- so this is mechanical
+// consolidation, not a ratification decision, and it is reported separately
+// from nearDuplicates for exactly that reason.
+export type ExactDuplicate = {
+  locale: string;
+  text: string;
+  keys: string[];
+};
+
 export type ReportModel = {
   product: string;
   strings: number;
+  exactDuplicates: ExactDuplicate[];
   nearDuplicates: NearDuplicateCluster[];
   oversizedClusters: OversizedCluster[];
   missingLocale: { key: string; presentIn: string[]; missingIn: string[] }[];
@@ -100,6 +111,25 @@ export function buildReport(
   for (const row of rows) {
     const composite = `${row.locale}\0${row.text}`;
     textCounts.set(composite, (textCounts.get(composite) ?? 0) + 1);
+  }
+
+  // Built from the rows directly rather than from clusterDocs: a group whose
+  // members all share one text has `distinctTexts < 2` and is dropped from the
+  // cluster loop below as having nothing to ratify, which is true of the
+  // *decision* and false of the *finding*.
+  const exactDuplicates: ExactDuplicate[] = [];
+  const byLocaleText = new Map<string, string[]>();
+  for (const row of rows) {
+    const composite = `${row.locale}\0${row.text}`;
+    const keys = byLocaleText.get(composite);
+    if (keys === undefined) byLocaleText.set(composite, [row.key]);
+    else keys.push(row.key);
+  }
+  for (const composite of [...byLocaleText.keys()].sort()) {
+    const keys = byLocaleText.get(composite)!;
+    if (keys.length < 2) continue;
+    const [locale, text] = composite.split('\0') as [string, string];
+    exactDuplicates.push({ locale, text, keys: [...keys].sort() });
   }
 
   const nearDuplicates: NearDuplicateCluster[] = [];
@@ -210,6 +240,7 @@ export function buildReport(
   const model: ReportModel = {
     product,
     strings: rows.length,
+    exactDuplicates,
     nearDuplicates,
     oversizedClusters,
     missingLocale,
@@ -219,6 +250,13 @@ export function buildReport(
   };
 
   const findings: Finding[] = [
+    ...exactDuplicates.map((d) => ({
+      rule: 'corpus/exact-duplicate',
+      severity: 'warn' as const,
+      message: d.text,
+      locale: d.locale,
+      data: { keys: d.keys },
+    })),
     ...nearDuplicates.map((c) => ({
       rule: 'corpus/near-duplicate',
       severity: 'warn' as const,

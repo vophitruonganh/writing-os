@@ -11,6 +11,25 @@ export function renderMarkdown(model: ReportModel): string {
   lines.push(`Strings indexed: ${model.strings}`);
   lines.push('');
 
+  lines.push('## Exact duplicates');
+  lines.push('');
+  if (model.exactDuplicates.length === 0) {
+    lines.push('None found.');
+  } else {
+    lines.push('| Locale | Text | Uses | Keys |');
+    lines.push('| --- | --- | --- | --- |');
+    for (const entry of model.exactDuplicates) {
+      lines.push(
+        `| ${entry.locale} | ${escapeCell(entry.text)} | ${entry.keys.length} | ${escapeCell(entry.keys.join(', '))} |`,
+      );
+    }
+    lines.push('');
+    lines.push(
+      'These strings are already identical, so there is no canonical to choose, only a key to reuse. Do these first: they need no judgement and they shrink every table below.',
+    );
+  }
+  lines.push('');
+
   lines.push('## Term variants to ratify');
   lines.push('');
   if (model.nearDuplicates.length === 0) {

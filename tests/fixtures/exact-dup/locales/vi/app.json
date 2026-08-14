@@ -1,0 +1,10 @@
+{
+  "dialog.confirm.cancel": "Huỷ",
+  "form.actions.cancel": "Huỷ",
+  "wizard.step.cancel": "Bỏ qua",
+  "auth.field.password": "Mật khẩu",
+  "db.field.password": "Mật khẩu",
+  "settings.title": "Cài đặt",
+  "errors.timeout": "Yêu cầu đã hết thời gian chờ. Chưa có gì được lưu.",
+  "errors.timeoutRetry": "Yêu cầu hết thời gian chờ. Chưa có gì được lưu."
+}

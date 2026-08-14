@@ -21,6 +21,7 @@ const MODEL = {
     { key: 'z', locale: 'en', componentType: 'button', charLen: 40, budget: 25 },
   ],
   oversizedClusters: [],
+  exactDuplicates: [],
   lengthRatios: [{ key: 'w', ratio: 1.8, base: 'en', other: 'vi' }],
 };
 

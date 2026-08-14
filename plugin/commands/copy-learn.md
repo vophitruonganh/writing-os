@@ -46,6 +46,40 @@ missing-variable, and over-budget sections are real findings even though this co
 not turn them into glossary entries. They are Phase B's lint thresholds' business, and
 Phase B already shipped the rules that read them; your job here is the glossary.
 
+## 3b. Check the scale before starting any interview
+
+Count the rows in "Exact duplicates" and the clusters in "Term variants to ratify" before you
+ask the human a single question, and say both numbers out loud. Phase A's DoD is a report
+ratifiable in one sitting; walking several hundred clusters one at a time is not a sitting, and
+starting anyway is how this command turns into the multi-day slog it exists to prevent.
+
+**Do the exact duplicates first, always.** They are already-identical strings under different
+keys, so there is no canonical to choose and nothing to decide -- only keys to consolidate.
+They need no interview at all: hand the human the table and move on. On the first real corpus
+this tool ran against, that section alone covered 17% of the product's keys.
+
+**Do not assume a higher `--threshold` will shrink the rest to a sitting.** It helps, then it
+flattens, because what remains is genuinely-distinct wording rather than chaining artefacts.
+Measured on a 3,024-string bilingual corpus:
+
+| `--threshold` | clusters | oversized |
+|---|---|---|
+| 0.6 (default) | 206 | 13 |
+| 0.7 | 133 | 0 |
+| 0.8 | 99 | 0 |
+| 0.9 | 60 | 0 |
+
+Raising it to 0.7 does clear the oversized-cluster problem outright, which is worth doing. Past
+that the curve barely moves, so if the count is still too large at 0.8, the answer is not a
+higher number.
+
+When the remaining count is larger than one sitting, offer the human a scope instead of a
+threshold: the report's keys carry their feature prefix (`auth.*`, `billing.*`), so one session
+can cover one area and finish it, rather than sampling the whole product and finishing nothing.
+Let them pick the area. Do not pick it for them, and do not silently truncate the table to the
+first N clusters -- a report that quietly drops findings is the thing the kernel refuses to do
+anywhere else.
+
 ## 4. Walk the "Term variants to ratify" table with the human
 
 Each cluster in that table is a group of strings the kernel judged similar by text
