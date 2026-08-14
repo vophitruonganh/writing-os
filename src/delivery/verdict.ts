@@ -41,7 +41,7 @@ import { compileGlossary } from '../glossary/compile.ts';
 import type { Finding } from '../envelope.ts';
 import { readJsonRecord } from './brief.ts';
 import type { ManifestVerification, RunMeta } from './run.ts';
-import { manifestCandidateHashes, runStatus, siblingRunIds, runDirFor, writeOwned } from './run.ts';
+import { manifestCandidateHashes, runStatus, siblingRunIds, writeOwned } from './run.ts';
 
 export type VerdictName = 'QUALIFIED' | 'DRAFT_WITH_CONCERNS' | 'BLOCKED_BY_EVIDENCE';
 
@@ -58,6 +58,11 @@ export type VerdictCondition = {
 export type QualificationRecord = {
   runId: string;
   verdict: VerdictName;
+  // Sibling run directories that share this run's briefId, not counting this
+  // run itself -- information for a human reviewer, never a gate. Task E1:
+  // a brief worked on honestly several times over its life is not the thing
+  // the repair-round cap exists to stop (see this file's checkRepairRounds).
+  priorSessions: number;
   conditions: VerdictCondition[];
 };
 
@@ -169,29 +174,36 @@ function checkLintCoversCurrentCandidates(dir: string): VerdictCondition {
   }
 }
 
-// The repair-round cap is counted across every run directory that shares
-// this run's 12-hex brief-derived base id, not just the current directory --
-// `run start` on an identical brief opens a fresh, zero-round directory
-// (src/delivery/run.ts's allocateRunId), so counting only the current
-// directory let the cap reset for free by restarting the same brief (Phase D
-// review finding 8). Counting directory contents, never a field, is
+// Task E1: counts `lint/` in this run directory only, not across every
+// sibling run sharing the brief. The Phase D fix (review finding 8) summed
+// across siblings specifically so restarting via `run start` could not reset
+// the counter for free -- but that made the cap cumulative across a brief's
+// entire lifetime instead of bounding one delivery session, and a brief
+// worked on honestly four separate times, one clean round each, could never
+// qualify again on the fourth. A cap exists to stop a machine looping
+// forever *inside one delivery*; restarting produces a fresh, honest run, it
+// does not forge anything (see the visibility this loses, on purpose,
+// tracked separately by countPriorSessions below, which is informational
+// and never gates). Counting directory contents, never a field, is
 // unchanged from before -- see src/lint/run.ts's nextLintRound for the
 // write-side half of this same rule (spec §4.5's "kernel đếm").
-function checkRepairRounds(root: string, runId: string): VerdictCondition {
-  const siblings = siblingRunIds(root, runId);
-  const perRun: Record<string, number> = {};
-  let cumulative = 0;
-  for (const sibling of siblings) {
-    const rounds = listLintRounds(runDirFor(root, sibling)).length;
-    perRun[sibling] = rounds;
-    cumulative += rounds;
-  }
+function checkRepairRounds(dir: string): VerdictCondition {
+  const rounds = listLintRounds(dir).length;
   return {
     id: 'lint/repair-rounds-within-cap',
-    ok: cumulative <= MAX_REPAIR_ROUNDS,
-    evidenceSource: 'lint/ (this run and every sibling run sharing the same brief)',
-    detail: { rounds: cumulative, cap: MAX_REPAIR_ROUNDS, perRun },
+    ok: rounds <= MAX_REPAIR_ROUNDS,
+    evidenceSource: 'lint/ (this run only)',
+    detail: { rounds, cap: MAX_REPAIR_ROUNDS },
   };
+}
+
+// Every other run directory sharing this run's briefId, not counting this
+// run itself. Surfaced on the qualification record as information for a
+// human reviewer -- a brief reaching its fourth honest session is worth
+// knowing about, even though Task E1 removes it as a reason to reject the
+// fourth session outright.
+function countPriorSessions(root: string, runId: string): number {
+  return siblingRunIds(root, runId).filter((id) => id !== runId).length;
 }
 
 // The required locale set comes from `meta.json`'s `locales` -- written by
@@ -515,7 +527,7 @@ export function validateDelivery(options: {
     checkContractMatchesRun(meta, options.contractPath),
     checkLintClean(dir),
     checkLintCoversCurrentCandidates(dir),
-    checkRepairRounds(bindings.root, options.runId),
+    checkRepairRounds(dir),
     checkCandidatesAllLocales(dir, meta),
     checkBudgetWithinLimit(dir),
     checkBudgetCoversCurrentCandidates(dir),
@@ -544,7 +556,8 @@ export function validateDelivery(options: {
         ? 'QUALIFIED'
         : 'DRAFT_WITH_CONCERNS';
 
-  const record: QualificationRecord = { runId: options.runId, verdict, conditions };
+  const priorSessions = countPriorSessions(bindings.root, options.runId);
+  const record: QualificationRecord = { runId: options.runId, verdict, priorSessions, conditions };
 
   // An OUTPUT, not an input (see the Phase D plan's design decisions): no
   // command ever reads this file back to decide anything. It is written

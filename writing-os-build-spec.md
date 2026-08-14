@@ -330,8 +330,9 @@ hạn đã biết và đã đo, không phải điều chưa nghĩ tới.
 ├── candidates/            # agent ghi qua `wos run submit`, kernel hash lại
 ├── curator.json           # findings từ curator, nộp qua `wos run submit`
 └── qualification-record.json  # kernel ghi lúc `wos delivery validate` — verdict
-                                 # + từng condition; OUTPUT, không phải input, không
-                                 # command nào đọc lại file này để quyết định gì
+                                 # + từng condition + priorSessions (thông tin, không
+                                 # gate); OUTPUT, không phải input, không command nào
+                                 # đọc lại file này để quyết định gì
 ```
 
 **Verdict rules (hard-coded trong kernel), tất cả suy ra từ artefact kernel sở hữu:**
@@ -346,7 +347,7 @@ hợp đồng với người đọc kết quả reject, và có test chặn lệ
 | `contract/matches-run` | File `--contract` đúng là contract đã ghim | `meta.json.contractHash` — **kernel ghim ở lần submit đầu** |
 | `lint/latest-round-clean` | Vòng lint mới nhất không còn finding mức `error` | `lint/<n>.json` — **kernel ghi** |
 | `lint/covers-current-candidates` | Báo cáo lint nói về đúng bytes candidate hiện tại | hash candidate nhúng trong báo cáo — **kernel tính** |
-| `lint/repair-rounds-within-cap` | `repair_rounds ≤ 3` | đếm file trong `lint/` của run này **và mọi run anh em cùng `briefId`** — **kernel đếm** |
+| `lint/repair-rounds-within-cap` | `repair_rounds ≤ 3` | đếm file trong `lint/` của **run này**, không tính run anh em — **kernel đếm** |
 | `candidates/all-contract-locales-present` | Mọi locale bắt buộc đều có candidate | `meta.json.locales` (từ brief đã validate) — **kernel ghi**, không đọc `contract.locales` |
 | `budget/checked-and-within-limit` | Truncation đã kiểm và không vượt | `budget.json` — **kernel tính** |
 | `budget/covers-current-candidates` | Báo cáo budget nói về đúng bytes candidate hiện tại | hash candidate nhúng trong báo cáo — **kernel tính** |
@@ -374,14 +375,21 @@ verdict nào để phát. `BLOCKED_BY_EVIDENCE` dành cho trường hợp eviden
 **Repair loop:** mỗi vòng sửa **tất cả** finding, không phải "finding tệ nhất" như v1 — với 5
 finding và cap 3 vòng thì cách của v1 không bao giờ hội tụ.
 
-**Khuyết tật đã biết của cap, phải sửa ở Phase E.** Cap cộng dồn theo `briefId` để chặn việc
-`run start` lại nhằm reset bộ đếm. Hệ quả ngoài ý muốn: nó cộng dồn **vĩnh viễn**. Đo thật —
-bốn lần chạy hoàn toàn trung thực trên cùng một brief, mỗi lần đúng một vòng lint sạch: ba lần
-đầu `QUALIFIED`, lần thứ tư `DRAFT_WITH_CONCERNS` vì `rounds=4`. Một brief từng được làm bốn
-lần thì không bao giờ đạt được nữa, kể cả khi copy hoàn hảo. Cap lẽ ra bound số vòng sửa
-**trong một lần giao hàng**, không phải bound cả vòng đời của một brief. Hướng sửa: đếm theo
-phiên giao hàng (`run start` mở phiên mới thì bộ đếm mới), và chống reset bằng cách khác — ví
-dụ ghi số phiên đã mở vào record để người review thấy, thay vì cấm luôn.
+**Cap đếm theo phiên giao hàng (Phase E, task E1).** Bản Phase D cộng dồn `repair_rounds` theo
+`briefId` qua mọi run anh em, để chặn việc `run start` lại nhằm reset bộ đếm. Hệ quả ngoài ý
+muốn: nó cộng dồn **vĩnh viễn**. Đo thật — bốn lần chạy hoàn toàn trung thực trên cùng một
+brief, mỗi lần đúng một vòng lint sạch: ba lần đầu `QUALIFIED`, lần thứ tư `DRAFT_WITH_CONCERNS`
+vì `rounds=4` cộng dồn. Một brief từng được làm bốn lần thì không bao giờ đạt được nữa, kể cả
+khi copy hoàn hảo — tệ hơn chính lỗ hổng mà bản cộng dồn định chặn, vì mở lại run bằng
+`run start` tạo ra một run trung thực mới, không giả mạo gì cả.
+
+Cap hiện chỉ đếm file trong `lint/` của **run đang được validate**, không cộng dồn qua run anh
+em. Một run có "anh em" từng cháy cap của chính nó (bốn vòng lint trong một run) vẫn qualify
+bình thường nếu chính nó chỉ có một vòng sạch. Số phiên giao hàng trước đó (run anh em cùng
+`briefId`, không tính chính run này) vẫn được tính và ghi vào `qualification-record.json` ở
+trường `priorSessions` — **thông tin cho người review, không phải điều kiện chặn verdict**. Một
+brief từng làm bốn lần trong một năm không phải là thứ cap này sinh ra để chặn; một agent lặp
+vô hạn trong một lần giao hàng mới là.
 
 ### 4.6 Baseline ratchet
 

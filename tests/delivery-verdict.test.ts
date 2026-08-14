@@ -175,7 +175,10 @@ test('a deleted lint report is rejected as missing', () => {
   assert.deepEqual(manifest.detail.missing, ['lint/000.json']);
 });
 
-test('four genuine lint rounds are rejected on repair_rounds, not on manifest', () => {
+// Task E1: the cap still has to bound a single delivery session -- otherwise
+// it bounds nothing at all. Four `wos lint --run` calls inside one run
+// directory, no restart in between, must still fail the condition.
+test('four genuine lint rounds within a single run are rejected on repair_rounds, not on manifest', () => {
   const run = freshRunWithCandidates('wos-verdict-rounds-', CANDIDATES_VALID);
   lint(run);
   lint(run);
@@ -189,7 +192,7 @@ test('four genuine lint rounds are rejected on repair_rounds, not on manifest', 
   assert.equal(condition(record, 'manifest/intact').ok, true, 'four legitimate rounds must not look tampered');
   const rounds = condition(record, 'lint/repair-rounds-within-cap');
   assert.equal(rounds.ok, false);
-  assert.deepEqual(rounds.detail, { rounds: 4, cap: 3, perRun: { [run.runId]: 4 } });
+  assert.deepEqual(rounds.detail, { rounds: 4, cap: 3 });
 });
 
 test('a contract with two locales but candidates for only one is rejected', () => {
@@ -411,10 +414,16 @@ test('a run with no curator submission at all is rejected on curator/reviewed', 
   assert.equal(condition(record, 'curator/reviewed').ok, false);
 });
 
-// Phase D review finding 8: burn the cap in one run directory, restart the
-// identical brief (a fresh, zero-round directory by construction), and
-// confirm the cap is still enforced cumulatively rather than reset for free.
-test('the repair-round cap is cumulative across sibling runs restarted on the same brief', () => {
+// Task E1 supersedes Phase D review finding 8's fix: that fix made the cap
+// cumulative across every sibling run sharing a briefId, specifically so
+// that burning the cap in one run directory and restarting could not reset
+// it for free. Measured consequence: a brief worked on honestly four times,
+// one clean round each, could never qualify again -- worse than the forgery
+// it prevented, since restarting via `run start` produces a fresh, honest
+// run rather than forging anything. The cap now bounds only the run
+// directory it is asked about; a prior session that burned its own cap does
+// not reach into a later, honest one.
+test('a run whose sibling burned its own cap still qualifies on a clean round', () => {
   const run = freshRunWithCandidates('wos-verdict-rounds-sibling-', CANDIDATES_VALID);
   lint(run);
   lint(run);
@@ -444,10 +453,81 @@ test('the repair-round cap is cumulative across sibling runs restarted on the sa
   curator(second, CURATOR_RESOLVED);
 
   const { record } = validate(second);
-  assert.notEqual(record.verdict, 'QUALIFIED');
+  assert.equal(record.verdict, 'QUALIFIED', "a sibling's burned cap must not reach into this honest session");
   const rounds = condition(record, 'lint/repair-rounds-within-cap');
-  assert.equal(rounds.ok, false);
-  assert.equal(rounds.detail.rounds, 5);
+  assert.equal(rounds.ok, true);
+  assert.deepEqual(rounds.detail, { rounds: 1, cap: 3 });
+  assert.equal(record.priorSessions, 1, 'the first, capped-out run is still visible as a prior session');
+});
+
+// Task E1: the Phase D fix made the cap cumulative per briefId forever, so a
+// brief worked on honestly four separate times could never qualify again
+// even with a clean lint round each time. The cap must bound repair rounds
+// inside one delivery session (this run directory), not the brief's whole
+// lifetime -- restarting via `run start` produces a fresh, honest run, it
+// does not forge anything (see the plan's "Design decisions locked here").
+test('four honest delivery sessions of the same brief all reach QUALIFIED', () => {
+  const first = freshRunWithCandidates('wos-verdict-sessions-', CANDIDATES_VALID);
+  const firstRound = lint(first);
+  assert.equal(firstRound.errorCount, 0, 'fixture candidates were expected to lint clean');
+  budget(first);
+  curator(first, CURATOR_RESOLVED);
+  let last = validate(first);
+  assert.equal(last.record.verdict, 'QUALIFIED', 'the first honest session must qualify');
+
+  const { bindingsPath, briefPath, root } = first;
+  for (let session = 2; session <= 4; session += 1) {
+    const { runId, dir } = runStart({ briefPath, bindingsPath });
+    const run: Run = { root, bindingsPath, briefPath, runId, dir };
+    submitCandidates({ runId, bindingsPath, briefPath, contractPath: CONTRACT, candidatesPath: CANDIDATES_VALID });
+    const round = lint(run);
+    assert.equal(round.errorCount, 0, `session ${session}'s candidates were expected to lint clean`);
+    budget(run);
+    curator(run, CURATOR_RESOLVED);
+    last = validate(run);
+  }
+  assert.equal(
+    last.record.verdict,
+    'QUALIFIED',
+    'a brief honestly delivered four separate times, one clean round each, must still qualify on the fourth',
+  );
+});
+
+// Task E1: prior sessions on the same brief are surfaced to a human
+// reviewer on the record, but must never gate the verdict -- a cap exists to
+// stop a machine looping forever inside one delivery, not to bound a brief's
+// whole lifetime.
+test('priorSessions counts sibling runs on the record without affecting the verdict', () => {
+  const run = buildCleanRun('wos-verdict-priorsessions-');
+  const first = validate(run);
+  assert.equal(first.record.verdict, 'QUALIFIED');
+  assert.equal(first.record.priorSessions, 0, 'a brand new run has no sibling sessions yet');
+
+  const { runId: secondRunId, dir: secondDir } = runStart({
+    briefPath: run.briefPath,
+    bindingsPath: run.bindingsPath,
+  });
+  const second: Run = {
+    root: run.root,
+    bindingsPath: run.bindingsPath,
+    briefPath: run.briefPath,
+    runId: secondRunId,
+    dir: secondDir,
+  };
+  submitCandidates({
+    runId: secondRunId,
+    bindingsPath: run.bindingsPath,
+    briefPath: run.briefPath,
+    contractPath: CONTRACT,
+    candidatesPath: CANDIDATES_VALID,
+  });
+  lint(second);
+  budget(second);
+  curator(second, CURATOR_RESOLVED);
+
+  const { record } = validate(second);
+  assert.equal(record.verdict, 'QUALIFIED', 'a second honest session on the same brief must still qualify');
+  assert.equal(record.priorSessions, 1, 'exactly one sibling run existed before this one');
 });
 
 test('`wos delivery validate` exits 1 for a run with an open curator finding', async () => {
