@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { runStart, verifyManifest } from '../src/delivery/run.ts';
 import { submitCandidates, submitCurator } from '../src/delivery/submit.ts';
 import { checkBudget } from '../src/delivery/budget.ts';
@@ -142,6 +143,66 @@ test('hand-edited lint/000.json claiming zero findings is rejected as tampered',
   const manifest = condition(record, 'manifest/intact');
   assert.equal(manifest.ok, false);
   assert.deepEqual(manifest.detail.tampered, ['lint/000.json']);
+});
+
+// Phase E-F review finding 1: patching a kernel-written file *and*
+// recomputing its row in manifest.json used to leave manifest.json
+// "intact" -- manifest.json only compares each listed file against a hash
+// it stores about itself, so a forger who rewrites both together produces
+// a manifest that is internally self-consistent with the forged bytes. This
+// reproduces that exact forgery (lint/000.json and budget.json rewritten
+// clean, manifest.json's rows for both patched to match) and asserts the
+// verdict is no longer QUALIFIED -- manifest.json itself is now checked
+// against a sidecar hash living outside the run directory
+// (src/delivery/run.ts's manifestSidecarPath), which the forger below never
+// touches.
+test('Phase E-F review finding 1 repro: a manifest.json self-consistently patched to match forged evidence is still caught', () => {
+  const run = freshRunWithCandidates('wos-verdict-manifest-forge-', CANDIDATES_OVER_BUDGET);
+  const round = lint(run);
+  assert.ok(round.errorCount > 0, 'fixture was expected to genuinely fail lint first');
+  const budgetResult = budget(run);
+  assert.ok(budgetResult.findings.length > 0, 'fixture was expected to genuinely fail budget first');
+  curator(run, CURATOR_RESOLVED);
+
+  const rehash = (content: string): string => createHash('sha256').update(content).digest('hex');
+
+  const lintPath = join(run.dir, 'lint', '000.json');
+  const forgedLint = JSON.parse(readFileSync(lintPath, 'utf8')) as {
+    findings: unknown[];
+    meta: Record<string, unknown>;
+  };
+  forgedLint.findings = [];
+  forgedLint.meta.errorCount = 0;
+  const forgedLintContent = JSON.stringify(forgedLint, null, 2) + '\n';
+  writeFileSync(lintPath, forgedLintContent);
+
+  const budgetPath = join(run.dir, 'budget.json');
+  const forgedBudget = JSON.parse(readFileSync(budgetPath, 'utf8')) as { entries: { overBudget: boolean }[] };
+  for (const entry of forgedBudget.entries) entry.overBudget = false;
+  const forgedBudgetContent = JSON.stringify(forgedBudget, null, 2) + '\n';
+  writeFileSync(budgetPath, forgedBudgetContent);
+
+  const manifestPath = join(run.dir, 'manifest.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    version: 1;
+    files: { path: string; sha256: string }[];
+  };
+  for (const file of manifest.files) {
+    if (file.path === 'lint/000.json') file.sha256 = rehash(forgedLintContent);
+    if (file.path === 'budget.json') file.sha256 = rehash(forgedBudgetContent);
+  }
+  // Patched to look internally consistent -- every file the manifest lists
+  // now really does hash to what its row claims. The one thing this forger
+  // has not touched is the sidecar outside the run directory.
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+
+  assert.deepEqual(verifyManifest(run.dir).tampered, ['manifest.json']);
+
+  const { record } = validate(run);
+  assert.notEqual(record.verdict, 'QUALIFIED', 'a self-consistently forged manifest.json must not qualify');
+  const manifestCondition = condition(record, 'manifest/intact');
+  assert.equal(manifestCondition.ok, false);
+  assert.deepEqual(manifestCondition.detail.tampered, ['manifest.json']);
 });
 
 test('a hand-written lint/003.json added outside writeOwned is rejected as unknown', () => {

@@ -23,6 +23,42 @@ function readDeliveryTemplate(): string {
   return readFileSync(DELIVERY_TEMPLATE_PATH, 'utf8');
 }
 
+// Extracts just the `script:` block from the delivery job -- everything a
+// test below asserts about *behaviour* (what the script reads, what it
+// invokes, when it exits 1) must be checked against this, not against
+// `readDeliveryTemplate()`'s whole file. The header comment intentionally
+// names every string the tests look for (`Wos-Run-Id`, `CI_COMMIT_MESSAGE`,
+// `delivery validate`, ...) as documentation; matching the whole template
+// against those same strings means the comment alone satisfies the
+// assertion even if the script itself is swapped for something else
+// entirely (Phase E-F review finding 4 -- `sed -i 's/delivery validate/wos
+// lint/'` on the script line left every assertion here green because line
+// 196's regex matched the header instead).
+function deliveryScript(): string {
+  const template = readDeliveryTemplate();
+  // Anchored to a line starting with exactly two spaces then the literal
+  // `script:` key -- a plain `/script:/` also matches inside `before_script:`
+  // (which appears earlier in the job and contains "script:" as a
+  // substring), silently extracting the wrong, much shorter block.
+  const match = /^ {2}script:\n[\s\S]*?(?=\n {2}\S)/m.exec(template);
+  assert.ok(match, 'expected a top-level script: block in the delivery template');
+  return match![0];
+}
+
+// The same block, stripped down to bare shell text (YAML's `script:` key
+// and `- |` block-scalar marker removed, common indentation trimmed) --
+// what `sh -n` should actually see. Deriving this from `deliveryScript()`
+// rather than hand-listing every statement-leading token the script happens
+// to use today means a future edit to the script's variable names does not
+// silently drop lines from the syntax check the way a token whitelist would.
+function deliveryShellBody(): string {
+  return deliveryScript()
+    .split('\n')
+    .filter((line) => !/^\s*script:\s*$/.test(line) && !/^\s*-\s*\|\s*$/.test(line))
+    .map((line) => line.trimStart())
+    .join('\n');
+}
+
 function engineMajor(): string {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { engines: { node: string } };
   const match = /(\d+)/.exec(pkg.engines.node);
@@ -163,37 +199,58 @@ test('the delivery job runs on merge requests only', () => {
 });
 
 test('the delivery job requires a run id carried by the merge request', () => {
-  const template = readDeliveryTemplate();
+  const script = deliveryScript();
   // Spec section 3's "It must" list requires the job to identify which run
   // to re-validate. This repo picks a commit trailer over a CI/CD variable
   // (documented in the template's own header) -- the trailer name has to
-  // actually appear in the script, or the job has nothing to extract.
-  assert.match(template, /Wos-Run-Id/, 'expected the Wos-Run-Id commit trailer to be read by the script');
+  // actually appear in the *script*, or the job has nothing to extract; the
+  // header comment naming it is not enough (Phase E-F review finding 4).
+  assert.match(script, /Wos-Run-Id/, 'expected the script to read a Wos-Run-Id trailer, not just document one');
   assert.match(
-    template,
+    script,
     /CI_COMMIT_MESSAGE/,
     'expected the script to read the trailer from the predefined $CI_COMMIT_MESSAGE variable',
   );
 });
 
-test('a merge request touching i18n with no run-id trailer fails the job rather than skipping it', () => {
-  const template = readDeliveryTemplate();
-  // The rules: block only scopes *which* MRs the job runs on (touches i18n);
-  // it cannot see commit-message content there, so the missing-trailer case
-  // has to be handled inside the script by actually failing, not by quietly
-  // exiting 0 and waving an unverified MR through.
-  const scriptBlock = /script:[\s\S]*?(?=\n\S|$)/.exec(template);
-  assert.ok(scriptBlock, 'expected a script: block in the delivery job');
+test('a merge request naming a run with no run-id trailer fails the job rather than skipping it', () => {
+  // The rules: block only scopes *which* MRs the job runs on; it cannot see
+  // commit-message content there, so the missing-trailer case has to be
+  // handled inside the script by actually failing, not by quietly exiting 0
+  // and waving an unverified MR through.
   assert.match(
-    scriptBlock![0],
+    deliveryScript(),
     /RUN_ID[\s\S]*?exit 1/,
     'expected the script to exit 1 when no run id can be extracted',
   );
 });
 
+test('the delivery job checks the committed manifest against the trailer-carried manifest hash', () => {
+  // Phase E-F review finding 1: the trailer format is `Wos-Run-Id:
+  // <id>@<manifestHash>` precisely so this comparison has something to
+  // check against that travelled in the commit message, not only inside the
+  // payload being validated.
+  const script = deliveryScript();
+  assert.match(script, /MANIFEST_HASH/, 'expected the script to extract a manifest hash from the trailer');
+  assert.match(
+    script,
+    /manifest\.sha256/,
+    'expected the script to require the committed manifest sidecar (writing/delivery/<id>/manifest.sha256)',
+  );
+  assert.match(
+    script,
+    /sha256sum/,
+    'expected the script to independently recompute the committed manifest.json hash',
+  );
+  assert.match(
+    script,
+    /MANIFEST_HASH[\s\S]*?exit 1|ACTUAL_HASH[\s\S]*?exit 1/,
+    'expected a manifest-hash mismatch to fail the job',
+  );
+});
+
 test('the delivery job invokes wos delivery validate', () => {
-  const template = readDeliveryTemplate();
-  assert.match(template, /delivery validate/, 'expected the script to invoke `wos delivery validate`');
+  assert.match(deliveryScript(), /delivery validate/, 'expected the script to invoke `wos delivery validate`');
 });
 
 test('the delivery job exits with the underlying delivery validate exit code, not the redirect wrapper', () => {
@@ -225,16 +282,33 @@ test('the delivery job publishes the JSON envelope as an artifact', () => {
 });
 
 test('the extracted delivery script is syntactically valid shell', () => {
-  const template = readDeliveryTemplate();
-  const scriptLines = template
-    .split('\n')
-    .filter((line) =>
-      /^\s{4,}(if|then|else|fi|RUN_ID|EVIDENCE|mkdir|cp|npx|STATUS|cat|exit|echo|\$)/.test(line),
-    )
-    .map((line) => line.trimStart());
-  assert.ok(scriptLines.length > 0, 'expected to extract at least one script line from the delivery template');
-  const script = scriptLines.join('\n');
+  const script = deliveryShellBody();
+  assert.ok(script.length > 0, 'expected to extract a non-empty shell body from the delivery template');
+  // -n checks syntax without executing.
   execFileSync('sh', ['-n', '-c', script]);
+});
+
+// Phase E-F review finding 5: the job used to fire on any MR touching
+// `locales/**/*` or `writing/**/*` -- the same broad scope wos-lint uses --
+// even though the script only ever consumes `writing/delivery/**/*`. That
+// hard-failed every honest MR that merely edited copy or config (a
+// translator's typo fix, a baseline write, a bindings.jsonc edit) with no
+// delivery to verify at all.
+test('the delivery job trigger is scoped to writing/delivery, not the broad i18n paths wos-lint already covers', () => {
+  const template = readDeliveryTemplate();
+  const changesBlock = /changes:[\s\S]*?(?=\n\s{4}\S|\n\s{0,3}\S)/.exec(template);
+  assert.ok(changesBlock, 'expected a changes: clause in the delivery job rules');
+  assert.match(changesBlock![0], /writing\/delivery\/\*\*/, 'expected the trigger to scope to writing/delivery/**/*');
+  assert.doesNotMatch(
+    changesBlock![0],
+    /^\s*-\s*"locales\/\*\*\/\*"\s*$/m,
+    'the delivery job must not also fire on the same broad locales/**/* path wos-lint already gates',
+  );
+  assert.doesNotMatch(
+    changesBlock![0],
+    /^\s*-\s*"writing\/\*\*\/\*"\s*$/m,
+    'the delivery job must not fire on every writing/**/* edit -- only writing/delivery/**/* claims a delivery',
+  );
 });
 
 test('README.md documents the include snippet at the delivery CI template path', () => {

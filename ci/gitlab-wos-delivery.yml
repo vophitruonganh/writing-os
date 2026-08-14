@@ -13,39 +13,78 @@
 #       ref: main
 #       file: "/ci/gitlab-wos-delivery.yml"
 #
+# TRIGGER SCOPE -- narrower than the wos-lint job, on purpose
+# Most merge requests that touch `locales/**/*` or `writing/**/*` have no
+# delivery run at all (a translator fixing a typo, an editor updating
+# glossary.jsonc, a baseline written by Phase E's ratchet) -- `wos-lint`
+# already gates those broadly. This job only runs on MRs that actually claim
+# a delivery, i.e. that touch the one path its script consumes:
+# `writing/delivery/**/*` (Phase E-F review finding 5 -- the broader trigger
+# used to hard-fail every honest non-delivery MR that happened to touch
+# `writing/**/*`).
+#
 # HOW THE RUN DIRECTORY REACHES CI
 # `.wos/run/<id>/` is kernel-owned and gitignored (spec section 4.5) -- a
 # fresh CI checkout never has it, and nothing in this repo weakens that for
 # every run. Instead there is one committed convention, used only for the
 # run a merge request is asking to ship: before opening the MR, copy the
-# finished `.wos/run/<id>/` directory together with the `copy-brief.json`
-# that opened it and the `copy-contract.json` it was submitted against into
+# finished `.wos/run/<id>/` directory, its manifest sidecar hash
+# (`.wos/run/<id>.manifest.sha256` -- see src/delivery/run.ts's
+# manifestSidecarPath), and the `copy-brief.json`/`copy-contract.json` it was
+# submitted against into
 #
-#   writing/delivery/RUN_ID/run/        (copy of .wos/run/RUN_ID/)
+#   writing/delivery/RUN_ID/run/              (copy of .wos/run/RUN_ID/)
+#   writing/delivery/RUN_ID/manifest.sha256    (copy of .wos/run/RUN_ID.manifest.sha256)
 #   writing/delivery/RUN_ID/brief.json
 #   writing/delivery/RUN_ID/contract.json
 #
 # and commit that directory. `writing/delivery/` is not covered by the
 # `.wos/` gitignore pattern, so this is a deliberate, narrow exception: one
 # committed delivery's evidence, attached to the one MR that ships it, not a
-# standing store of every run anyone has ever opened.
+# standing store of every run anyone has ever opened. No kernel command
+# assembles this tree yet -- it is a manual, documented convention, not
+# automation; see the note at the bottom of this header.
 #
-# HOW CI FINDS THE RUN ID
-# The last commit on the merge request must carry a `Wos-Run-Id: <id>`
-# trailer. A commit trailer, not a project- or MR-level CI/CD variable,
-# because a custom variable only reaches a merge_request_event pipeline that
-# was triggered by hand through the "Run pipeline" form with the variable
-# typed in -- exactly the kind of switchable-off step spec section 3 rules
-# out for the one enforcement point that must not be optional. A trailer
-# travels with the commit for free and is readable straight out of the
-# predefined $CI_COMMIT_MESSAGE variable on every ordinary push-triggered
-# pipeline.
+# HOW CI FINDS THE RUN ID AND CHECKS THE COMMITTED MANIFEST
+# The last commit on the merge request must carry a
+# `Wos-Run-Id: <id>@<manifestHash>` trailer, where `<manifestHash>` is the
+# sha256 of `manifest.json`'s own bytes -- the same value writeManifest
+# stores in the sidecar file above. A commit trailer, not a project- or
+# MR-level CI/CD variable, because a custom variable only reaches a
+# merge_request_event pipeline that was triggered by hand through the "Run
+# pipeline" form with the variable typed in -- exactly the kind of
+# switchable-off step spec section 3 rules out for the one enforcement point
+# that must not be optional. A trailer travels with the commit for free and
+# is readable straight out of the predefined $CI_COMMIT_MESSAGE variable on
+# every ordinary push-triggered pipeline.
 #
-# A merge request that never touches i18n never runs this job at all (see
-# rules: below). A merge request that does touch i18n but carries no
-# trailer, or names a run whose evidence was never committed, fails the job
-# outright instead of skipping it -- an unverified QUALIFIED must not be
-# able to slip through by simply omitting the trailer.
+# The manifest hash riding in the trailer is checked against the committed
+# `run/manifest.json` *before* anything is copied into `.wos/run/` -- an
+# independent comparison against a value that travelled in the commit
+# message, not inside the payload being validated (Phase E-F review finding
+# 1). This does not make forgery impossible: an agent that rewrites
+# manifest.json, its sidecar, and the trailer all together, consistently,
+# before committing, produces a forgery this check cannot see, because
+# nothing here has a value that forgery could not also reach. What it does
+# catch is the narrower, already-reproduced case -- evidence rewritten
+# without also rewriting the sidecar and trailer to match -- and it requires
+# every layer of a forgery to move together instead of just one file.
+#
+# A merge request that never touches a delivery never runs this job at all
+# (see rules: below). A merge request that does touch `writing/delivery/**/*`
+# but carries no trailer, names a run whose evidence was never committed, or
+# whose committed manifest does not hash to the trailer's claim, fails the
+# job outright instead of skipping it -- an unverified QUALIFIED must not be
+# able to slip through by simply omitting or mismatching the trailer.
+#
+# WHAT NOTHING IN THIS TOOLCHAIN PRODUCES YET (Phase E-F review finding 7)
+# No kernel command and no plugin command/skill currently writes the
+# `writing/delivery/<id>/` tree or prints the `Wos-Run-Id` trailer line --
+# the convention above is documented, not automated. Until a `wos run
+# export` (or equivalent) command exists, this job cannot pass on any MR
+# produced by following only the commands this repo ships; it is here so the
+# CI contract is defined and testable ahead of that tooling, not because any
+# delivery can satisfy it today.
 
 wos-delivery:
   stage: test
@@ -53,15 +92,16 @@ wos-delivery:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
-        - "locales/**/*"
-        - "writing/**/*"
+        - "writing/delivery/**/*"
   before_script:
     - npm ci
   script:
     - |
-      RUN_ID=$(printf '%s\n' "$CI_COMMIT_MESSAGE" | sed -n 's/^Wos-Run-Id: *\([0-9a-f-]*\)[[:space:]]*$/\1/p' | head -n1)
-      if [ -z "$RUN_ID" ]; then
-        echo "no Wos-Run-Id trailer on the last commit -- this MR touches i18n but carries no delivery evidence to verify" >&2
+      TRAILER=$(printf '%s\n' "$CI_COMMIT_MESSAGE" | sed -n 's/^Wos-Run-Id: *\([0-9a-f-]*\)@\([0-9a-f]\{64\}\)[[:space:]]*$/\1 \2/p' | head -n1)
+      RUN_ID=$(printf '%s' "$TRAILER" | cut -d' ' -f1)
+      MANIFEST_HASH=$(printf '%s' "$TRAILER" | cut -d' ' -f2)
+      if [ -z "$RUN_ID" ] || [ -z "$MANIFEST_HASH" ]; then
+        echo "no Wos-Run-Id: <id>@<manifestHash> trailer on the last commit -- this MR touches writing/delivery but carries no verifiable run id" >&2
         exit 1
       fi
       EVIDENCE="writing/delivery/$RUN_ID"
@@ -69,8 +109,18 @@ wos-delivery:
         echo "commit trailer names run $RUN_ID but $EVIDENCE/run is not committed" >&2
         exit 1
       fi
+      if [ ! -f "$EVIDENCE/manifest.sha256" ]; then
+        echo "commit trailer names run $RUN_ID but $EVIDENCE/manifest.sha256 is not committed" >&2
+        exit 1
+      fi
+      ACTUAL_HASH=$(sha256sum "$EVIDENCE/run/manifest.json" | cut -d' ' -f1)
+      if [ "$ACTUAL_HASH" != "$MANIFEST_HASH" ]; then
+        echo "committed $EVIDENCE/run/manifest.json does not hash to the manifest hash in the Wos-Run-Id trailer" >&2
+        exit 1
+      fi
       mkdir -p .wos/run
       cp -r "$EVIDENCE/run" ".wos/run/$RUN_ID"
+      cp "$EVIDENCE/manifest.sha256" ".wos/run/$RUN_ID.manifest.sha256"
       npx wos delivery validate \
         --bindings writing/bindings.jsonc \
         --run "$RUN_ID" \

@@ -127,30 +127,44 @@ Lý do: dev thêm key i18n liên tục trong lúc code; hook block sẽ khiến 
 tuần đầu. Cổng chặn phải ở nơi không tắt được, tức là CI.
 
 **`ci/gitlab-wos-delivery.yml` (Phase E) re-run `wos delivery validate` độc lập trên MR.** Job
-chỉ chạy trên `merge_request_event` chạm `locales/**/*` hoặc `writing/**/*`, giống job lint. Nó
-cần hai thứ mà một checkout CI sạch không có sẵn:
+**chỉ chạy trên `writing/delivery/**/*`** — hẹp hơn job lint có chủ đích (Phase E–F review finding
+5): phần lớn MR chạm `locales/**/*` hay `writing/**/*` không hề có delivery nào để kiểm (sửa lỗi
+chính tả, ghi baseline, sửa `bindings.jsonc`) — `wos-lint` đã gate nhóm đó rồi; job delivery chỉ
+cần chạy đúng trên MR thật sự khai một delivery. Nó cần ba thứ mà một checkout CI sạch không có
+sẵn:
 
-- **Run id.** Đọc từ trailer `Wos-Run-Id: <id>` ở commit cuối của MR, lấy qua biến dựng sẵn
-  `$CI_COMMIT_MESSAGE`. Chọn commit trailer thay vì CI/CD variable ở cấp project hay MR vì
-  variable đó chỉ tới được pipeline khi ai đó gõ tay vào form "Run pipeline" — đúng kiểu bước có
-  thể tắt mà nguyên tắc "CI là điểm chặn không tắt được" ở trên cấm. Trailer đi kèm commit miễn
-  phí, không cần cấu hình gì ở phía GitLab.
+- **Run id và hash của manifest.** Đọc từ trailer `Wos-Run-Id: <id>@<manifestHash>` ở commit cuối
+  của MR, lấy qua biến dựng sẵn `$CI_COMMIT_MESSAGE`. Chọn commit trailer thay vì CI/CD variable
+  ở cấp project hay MR vì variable đó chỉ tới được pipeline khi ai đó gõ tay vào form "Run
+  pipeline" — đúng kiểu bước có thể tắt mà nguyên tắc "CI là điểm chặn không tắt được" ở trên cấm.
+  Trailer đi kèm commit miễn phí, không cần cấu hình gì ở phía GitLab. `<manifestHash>` là sha256
+  của `manifest.json` — cùng giá trị kernel ghi vào sidecar `.wos/run/<id>.manifest.sha256` (xem
+  §4.5) — và CI so hash này với `manifest.json` đã commit **trước khi** copy gì vào `.wos/run/`,
+  nên có một giá trị đối chiếu độc lập đi theo commit message, không chỉ nằm trong payload đang
+  được kiểm (Phase E–F review finding 1).
 - **Bằng chứng của run.** `.wos/run/<id>/` là thư mục kernel sở hữu và **gitignored** (§4.5) —
   checkout CI không bao giờ có nó. Quy ước duy nhất bù cho việc này: trước khi mở MR, copy
-  `.wos/run/<id>/` cùng `copy-brief.json` và `copy-contract.json` đã dùng vào
-  `writing/delivery/<id>/{run,brief.json,contract.json}` và commit thư mục đó. Đây là ngoại lệ
-  hẹp, có chủ đích — đúng một run của đúng một MR được commit, không phải biến `.wos/` thành nơi
-  lưu trữ lâu dài.
+  `.wos/run/<id>/`, sidecar `.wos/run/<id>.manifest.sha256`, cùng `copy-brief.json` và
+  `copy-contract.json` đã dùng vào
+  `writing/delivery/<id>/{run,manifest.sha256,brief.json,contract.json}` và commit thư mục đó.
+  Đây là ngoại lệ hẹp, có chủ đích — đúng một run của đúng một MR được commit, không phải biến
+  `.wos/` thành nơi lưu trữ lâu dài. **Chưa có lệnh kernel nào lắp cây thư mục này hay tự in dòng
+  trailer** — đây vẫn là quy ước thủ công, không phải automation (Phase E–F review finding 7); cho
+  tới khi có `wos run export` (hay tương đương), job này không thể pass trên bất kỳ MR nào chỉ
+  dùng đúng các lệnh repo này cung cấp.
 
-MR chạm i18n mà không có trailer, hoặc trailer trỏ tới run chưa commit bằng chứng, job **fail**
-thay vì skip — im lặng bỏ qua job là cách một `QUALIFIED` chưa kiểm chứng lọt qua. Job exit đúng
-mã của `wos delivery validate` (0 chỉ khi `QUALIFIED`, xem §4.5), không có `| tee` che mã thoát.
+MR chạm `writing/delivery/**/*` mà không có trailer, hoặc trailer trỏ tới run chưa commit bằng
+chứng, hoặc `manifest.json` đã commit không khớp hash trong trailer, job **fail** thay vì skip —
+im lặng bỏ qua job là cách một `QUALIFIED` chưa kiểm chứng lọt qua. Job exit đúng mã của
+`wos delivery validate` (0 chỉ khi `QUALIFIED`, xem §4.5), không có `| tee` che mã thoát.
 
 **Giới hạn còn lại** không phải "sáu điều kiện CI không thấy được" nữa — CI chạy
 `wos delivery validate` trên toàn bộ run directory đã commit nên tính lại được cả mười bốn
-condition. Giới hạn là: CI chỉ tính lại được **từ đúng bytes nó nhận**, nên bằng chứng bị làm
-giả một cách tự nhất quán **trước khi** commit vẫn qua được — cùng khoảng hở tamper-evidence,
-không phải tamper-proofing, đã nêu ở §4.5.
+condition. Giới hạn là: CI chỉ tính lại được **từ đúng bytes nó nhận**, và hash trong trailer chỉ
+chặn được kiểu giả mạo *không* sửa luôn cả trailer — nếu bằng chứng, sidecar, và trailer bị làm
+giả **cùng lúc, tự nhất quán, trước khi** commit, CI so hash vẫn khớp vì cả hai vế của phép so
+đều nằm trong tay người giả mạo — cùng khoảng hở tamper-evidence, không phải tamper-proofing, đã
+nêu ở §4.5.
 
 ---
 
@@ -327,20 +341,33 @@ trường hợp nào trong ba trường hợp trên cũng khiến verdict fail.
 cấu trúc là có thật và không xoá được bằng cách nào khác: `manifest.json` không tự chứng thực
 cho chính nó, vì nó không liệt được hash của mình vào mình.
 
-**Nhưng đến hiện tại chưa tái hiện được một phép giả mạo thành công nào.** Script sửa
-`lint/000.json` rồi tính lại toàn bộ sha256 vào `manifest.json`, chạy trên run directory sạch,
-bị chặn ở ba condition: `manifest/intact`, `lint/covers-current-candidates`, và
-`budget/covers-current-candidates` — vì hai condition sau ràng buộc báo cáo với đúng bytes
-candidate, nên chỉ sửa manifest là chưa đủ. Một lần đo trước đó cho kết quả ngược lại, nhưng
-lần đó chạy trên thư mục run chưa được dọn sạch nên không dùng làm bằng chứng được.
+**Khoảng hở này đã tái hiện được (Phase E–F review finding 1) — sửa một file rồi tính lại đúng
+một hàng trong `manifest.json` để khớp là đủ.** Repro: mở run, nộp candidate vượt budget, chạy
+`lint --run` và `budget check` (cả hai fail thật), rồi sửa `lint/000.json` thành `findings: []`
+và mọi entry trong `budget.json` thành `overBudget: false`, tính lại sha256 của hai file đó, và
+patch đúng hai hàng tương ứng trong `manifest.json`. Kết quả trước bản vá: `manifest/intact` báo
+`ok`, `delivery validate` trả `QUALIFIED`, trong khi candidate vẫn vượt budget thật. Ba condition
+`lint/covers-current-candidates` và `budget/covers-current-candidates` không chặn được đường này
+vì chúng chỉ so sánh `candidatesHash` — hash của các file `candidates/*.json` — với manifest hiện
+tại; chúng không hề đọc lại nội dung `lint/000.json`/`budget.json`, nên nội dung claim "sạch" của
+hai file đó chưa từng bị đối chiếu ở đâu khác ngoài `manifest.json` — đúng khoảng hở đã nêu ở
+trên: manifest tự chứng thực cho chính nó.
 
-Kết luận đúng mức: khoảng hở cấu trúc còn đó, chưa có đường khai thác nào tái hiện được. Đóng
-nó lại nghĩa là lưu hash của chính `manifest.json` ra ngoài thư mục nó mô tả — **quyết định hoãn
-việc này có chủ đích (Phase E–F).** Chưa ai tái hiện được một phép giả mạo thành công, nên thêm
-một file hash thứ hai lúc này là hardening đầu cơ nhắm vào một cuộc tấn công chưa ai chứng minh
-được, và bản thân nó cũng không đạt tới tamper-proof — chỉ dời khoảng hở tự-chứng-thực sang một
-file khác. Việc thật sự thêm giá trị đo được là để CI tự tính lại verdict một cách độc lập, đó
-là task E3 ngay dưới đây. Xem lại quyết định này nếu một đường khai thác thật xuất hiện.
+**Bản vá đóng đúng khoảng hở này, không đóng toàn bộ khoảng hở tự-chứng-thực.**
+`writeManifest` giờ ghi thêm một sidecar `.wos/run/<id>.manifest.sha256` — sha256 của
+`manifest.json`, đặt **ngoài** thư mục `manifest.json` mô tả (anh em của `.wos/run/<id>/`, không
+phải con của nó) — nên nó nằm ngoài cả vùng `verifyManifest` quét cho `unknown`/`tampered` lẫn
+vùng một agent có thể sửa chỉ bằng cách ghi vào run directory. `verifyManifest` coi sidecar thiếu
+hoặc lệch hash là `manifest.json` bị `tampered`. Repro ở trên, chạy lại sau bản vá: patch
+`manifest.json` mà không cập nhật sidecar (đúng những gì repro làm) → `manifest/intact` fail,
+verdict không còn `QUALIFIED` (test tái hiện: `tests/delivery-verdict.test.ts`, "Phase E-F review
+finding 1 repro"). Khoảng hở còn lại là khoảng hở gốc dịch sang sidecar: sidecar cũng không tự
+chứng thực cho chính nó, nên một kẻ giả mạo sửa cả `manifest.json` lẫn sidecar cùng lúc, tự nhất
+quán, trước khi bất kỳ ai chạy `verifyManifest`, vẫn qua được ở máy riêng không ai thấy. Lớp bù
+cho khoảng hở còn lại đó không nằm trong kernel — CI đối chiếu hash trong trailer commit với
+`manifest.json` đã commit (task E3, §3), một giá trị nằm ngoài payload agent kiểm soát trực tiếp
+khi soạn commit. Xem lại quyết định này nếu một đường khai thác vượt qua cả sidecar lẫn trailer
+xuất hiện.
 
 **Lớp bù ở CI (Phase E, task E3) rộng hơn bản đầu, và giới hạn còn lại phải nói rõ.**
 `ci/gitlab-wos-delivery.yml` không chỉ chạy lại `wos lint` — nó chạy lại **toàn bộ**
@@ -352,10 +379,11 @@ sau" giờ đúng cho cả mười bốn condition, không chỉ nhóm lint — 
 đúng là run directory kernel đã ghi.
 
 **Nhưng đây vẫn không phải tamper-proofing, và giới hạn đã đổi chỗ chứ chưa biến mất.** CI tính
-lại verdict từ đúng bytes đã commit — nếu bytes đó đã bị làm giả một cách tự nhất quán (file và
-`manifest.json` cùng bị sửa khớp nhau) **trước khi** commit, CI tính lại trên cùng input giả đó
-vẫn ra cùng verdict giả, vì kernel không có gì để so sánh ngoài chính bytes nó nhận — đúng khoảng
-hở cấu trúc đã nêu ở trên, chỉ là bây giờ phải giả mạo xong rồi mới commit thay vì tự phán ở máy
+lại verdict từ đúng bytes đã commit — nếu bytes đó đã bị làm giả một cách tự nhất quán (file,
+`manifest.json`, sidecar, và trailer commit đều bị sửa khớp nhau) **trước khi** commit, CI tính
+lại trên cùng input giả đó vẫn ra cùng verdict giả, vì kernel không có gì để so sánh ngoài chính
+bytes nó nhận — đúng khoảng hở cấu trúc đã nêu ở trên, chỉ là bây giờ phải giả mạo xong rồi mới
+commit thay vì tự phán ở máy
 riêng không ai thấy. Cái CI thật sự thêm là hai việc khác: verdict không còn là điều một agent tự
 báo cáo mà không ai tính lại, và toàn bộ run directory giờ nằm trong diff của MR để người review
 đọc được — cả hai đều không tồn tại trước E3.

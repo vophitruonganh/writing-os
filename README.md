@@ -53,11 +53,25 @@ include:
     file: "/ci/gitlab-wos-delivery.yml"
 ```
 
-The `wos-delivery` job needs two things a fresh CI checkout does not have by default: the run id,
-and the run directory's evidence. It reads the run id from a `Wos-Run-Id: <id>` trailer on the
-merge request's last commit, and it expects the finished run to have been committed to
-`writing/delivery/<id>/{run,brief.json,contract.json}` before the MR was opened (see the
-template's own header for why a commit trailer was chosen over a CI/CD variable, and why that one
-delivery's evidence is committed while `.wos/run/` otherwise stays gitignored). A merge request
-that touches i18n but carries neither fails the job rather than being silently skipped, and the
-job fails the pipeline on any verdict other than `QUALIFIED`.
+Unlike `wos-lint`, this job only runs on merge requests that touch `writing/delivery/**/*` -- the
+one path its script actually reads -- not the broader `locales/**/*`/`writing/**/*` scope
+`wos-lint` gates. Most MRs touching i18n have no delivery to verify at all (a translator's typo
+fix, a baseline write, a `bindings.jsonc` edit); `wos-lint` already covers those.
+
+The `wos-delivery` job needs three things a fresh CI checkout does not have by default: the run
+id, a hash proving the committed manifest was not silently swapped, and the run directory's
+evidence. It reads both the run id and the expected manifest hash from a single
+`Wos-Run-Id: <id>@<manifestHash>` trailer on the merge request's last commit, and it expects the
+finished run to have been committed to
+`writing/delivery/<id>/{run,manifest.sha256,brief.json,contract.json}` before the MR was opened
+(see the template's own header for why a commit trailer was chosen over a CI/CD variable, why
+that one delivery's evidence is committed while `.wos/run/` otherwise stays gitignored, and why
+the manifest hash travels in the trailer rather than only inside the committed payload). A merge
+request that touches `writing/delivery/**/*` but carries no trailer, names uncommitted evidence,
+or whose committed manifest does not hash to the trailer's claim fails the job rather than being
+silently skipped, and the job fails the pipeline on any verdict other than `QUALIFIED`.
+
+No kernel command assembles the `writing/delivery/<id>/` tree or prints the trailer line yet --
+today this is a manual, documented convention, not automation, so the job cannot pass on any MR
+produced by following only the commands this repo ships (see the template's header for what a
+future `wos run export` would close).

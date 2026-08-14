@@ -283,6 +283,169 @@ test('pruning an already-clean baseline is a no-op', () => {
   assert.deepEqual(loadBaseline(path), original);
 });
 
+// --- Stale must track the corpus, not today's config (Phase E-F review
+// findings 2/3) ---
+//
+// Spec §4.6 defines stale as "string bị xoá hoặc sửa" -- deleted or edited
+// text -- and says nothing about rule configuration. A baseline entry whose
+// underlying string is untouched must survive any config change: turning a
+// rule's severity off, loosening a budget. The two tests below reproduce
+// the review's REPRO A and REPRO B, each proving a config-only change used
+// to empty entries out of the baseline that had never gone stale by the
+// spec's own definition.
+
+test('turning a rule severity off does not make its baseline entries stale, and prune must not drop them (REPRO A)', () => {
+  const bindingsPath = copyDirtyFixtureWithMutableLocales();
+  const before = runLint({ bindingsPath });
+  const path = tmpFile();
+  const original = writeBaseline(before.envelope.findings, before.targets, path);
+
+  const casingEntries = original.entries.filter((e) => e.rule === 'term/canonical-casing');
+  assert.ok(casingEntries.length > 0, 'sanity: the dirty fixture must trip term/canonical-casing');
+
+  const bindings = JSON.parse(readFileSync(bindingsPath, 'utf8')) as Record<string, unknown>;
+  bindings.lint = { severity: { 'term/canonical-casing': 'off' } };
+  writeFileSync(bindingsPath, JSON.stringify(bindings));
+
+  const withRuleOff = runLint({ bindingsPath });
+  assert.equal(
+    withRuleOff.envelope.findings.filter((f) => f.rule === 'term/canonical-casing').length,
+    0,
+    'sanity: the rule must actually stop firing once turned off',
+  );
+
+  const status = baselineStatus(original, withRuleOff.envelope.findings, withRuleOff.targets);
+  assert.equal(status.stale, 0, 'a severity change must not mark entries stale -- the corpus text is unchanged');
+
+  const { baseline: pruned, prunedCount } = pruneBaseline(
+    original,
+    withRuleOff.envelope.findings,
+    withRuleOff.targets,
+    path,
+  );
+  assert.equal(prunedCount, 0, 'prune must not drop entries whose only "violation" is a config toggle');
+  assert.deepEqual(pruned.entries, original.entries);
+
+  // Restore the rule and confirm the (unpruned) baseline still suppresses
+  // the original violations -- a wrongly-pruned entry would resurface here
+  // as an unbaselined error.
+  bindings.lint = { severity: {} };
+  writeFileSync(bindingsPath, JSON.stringify(bindings));
+  const restored = runLint({ bindingsPath, baselinePath: path });
+  assert.equal(
+    restored.envelope.findings.filter((f) => f.rule === 'term/canonical-casing').length,
+    0,
+    'entries wrongly pruned by a severity toggle would resurface here as unbaselined errors',
+  );
+});
+
+test('raising a budget does not make over-budget baseline entries stale, and prune must not drop them (REPRO B)', () => {
+  const bindingsPath = copyDirtyFixtureWithMutableLocales();
+  const before = runLint({ bindingsPath });
+  const path = tmpFile();
+  const original = writeBaseline(before.envelope.findings, before.targets, path);
+
+  const overBudgetEntries = original.entries.filter((e) => e.rule === 'length/over-budget');
+  assert.ok(overBudgetEntries.length > 0, 'sanity: the dirty fixture must trip length/over-budget');
+
+  const bindings = JSON.parse(readFileSync(bindingsPath, 'utf8')) as { budgets: Record<string, number> };
+  bindings.budgets.label = 500;
+  writeFileSync(bindingsPath, JSON.stringify(bindings));
+
+  const withRaisedBudget = runLint({ bindingsPath });
+  assert.equal(
+    withRaisedBudget.envelope.findings.filter((f) => f.rule === 'length/over-budget').length,
+    0,
+    'sanity: raising the budget must actually stop the rule from firing',
+  );
+
+  const status = baselineStatus(original, withRaisedBudget.envelope.findings, withRaisedBudget.targets);
+  assert.equal(status.stale, 0, 'a budget change must not mark entries stale -- the corpus text is unchanged');
+
+  const { prunedCount } = pruneBaseline(original, withRaisedBudget.envelope.findings, withRaisedBudget.targets, path);
+  assert.equal(prunedCount, 0, 'prune must not drop entries whose only "violation" is a config toggle');
+
+  // Restore the budget and confirm the (unpruned) baseline still suppresses
+  // the original violations.
+  bindings.budgets.label = 15;
+  writeFileSync(bindingsPath, JSON.stringify(bindings));
+  const restored = runLint({ bindingsPath, baselinePath: path });
+  assert.equal(
+    restored.envelope.findings.filter((f) => f.rule === 'length/over-budget').length,
+    0,
+    'entries wrongly pruned by a budget tweak would resurface here as unbaselined errors',
+  );
+});
+
+// --- Prune is a strict shrink, never a regeneration (Phase E-F review
+// finding 3) ---
+//
+// The property that makes `--prune` a ratchet rather than amnesty is that
+// it can only ever shrink a baseline. Swapping pruneBaseline's filter for a
+// full `findings.map(deriveEntry).sort()` regeneration -- exactly the
+// failure mode the surrounding source comment warns against -- passed the
+// whole suite before this test existed, because nothing asserted the
+// subset property or exercised a *new*, never-baselined violation across a
+// prune call.
+
+test('prune never introduces an entry absent from the input baseline, and a violation the baseline never saw still gates after prune', () => {
+  const bindingsPath = copyDirtyFixtureWithMutableLocales();
+  const before = runLint({ bindingsPath });
+  const path = tmpFile();
+  const original = writeBaseline(before.envelope.findings, before.targets, path);
+
+  // A brand-new violation the baseline has never seen.
+  const localesRoot = join(bindingsPath, '..', '..', 'locales');
+  const enPath = join(localesRoot, 'en', 'app.json');
+  const en = JSON.parse(readFileSync(enPath, 'utf8')) as Record<string, Record<string, string>>;
+  en.content!.newViolation = 'TODO fix this copy';
+  writeFileSync(enPath, JSON.stringify(en));
+  const viPath = join(localesRoot, 'vi', 'app.json');
+  const vi = JSON.parse(readFileSync(viPath, 'utf8')) as Record<string, Record<string, string>>;
+  vi.content!.newViolation = 'Da san sang';
+  writeFileSync(viPath, JSON.stringify(vi));
+
+  const withNewViolation = runLint({ bindingsPath });
+  assert.ok(
+    withNewViolation.envelope.findings.some((f) => f.key === 'content.newViolation'),
+    'sanity: the new key must actually produce a finding',
+  );
+
+  const { baseline: pruned, prunedCount } = pruneBaseline(
+    original,
+    withNewViolation.envelope.findings,
+    withNewViolation.targets,
+    path,
+  );
+
+  // Nothing in the original baseline went stale merely because a new,
+  // unrelated violation appeared elsewhere in the corpus -- a regenerating
+  // prune would instead report prunedCount = -1 (one more entry than it
+  // started with) and silently absorb the new violation.
+  assert.equal(prunedCount, 0);
+  assert.equal(pruned.entries.length, original.entries.length);
+  assert.deepEqual(pruned.entries, original.entries);
+
+  // Strict subset, checked independently of the equality above: every
+  // surviving entry must have existed in the original baseline.
+  const originalIdentities = new Set(original.entries.map((e) => `${e.rule} ${e.file} ${e.key} ${e.textHash}`));
+  for (const entry of pruned.entries) {
+    assert.ok(
+      originalIdentities.has(`${entry.rule} ${entry.file} ${entry.key} ${entry.textHash}`),
+      `pruned baseline contains an entry absent from the input baseline: ${JSON.stringify(entry)}`,
+    );
+  }
+
+  // The new violation must not have been granted amnesty: lint against the
+  // (freshly re-written) baseline still reports it as an error.
+  const afterPrune = runLint({ bindingsPath, baselinePath: path });
+  assert.ok(
+    afterPrune.envelope.findings.some((f) => f.key === 'content.newViolation'),
+    'a violation the baseline never saw must not be pruned away',
+  );
+  assert.ok(afterPrune.errorCount > 0);
+});
+
 async function captureStdout(fn: () => Promise<number>): Promise<{ exitCode: number; stdout: string }> {
   const original = process.stdout.write.bind(process.stdout);
   let stdout = '';

@@ -48,6 +48,27 @@ function stringLiterals(source: string): string[] {
   return matches.map((m) => m.slice(1, -1));
 }
 
+test('no source file contains a raw control character other than newline/tab', () => {
+  // A literal NUL (or other C0 control byte) inside a source file makes git
+  // classify the whole file as binary -- `git diff`/`git grep` then degrade
+  // to "Binary file ... matches" with no line numbers, silently defeating
+  // the grep-based impact analysis GO-RULES.md requires before any change
+  // (Phase E-F review finding 6, src/lint/baseline.ts's entryIdentity once
+  // joined its fields on a literal '\0' instead of the ' ' escape). \n and
+  // \t are the only control characters source text legitimately contains.
+  const offenders: string[] = [];
+  for (const file of sourceFiles('src')) {
+    const raw = readFileSync(file, 'latin1');
+    for (let i = 0; i < raw.length; i++) {
+      const code = raw.charCodeAt(i);
+      if (code < 0x20 && code !== 0x0a && code !== 0x09) {
+        offenders.push(`${file}: control char 0x${code.toString(16).padStart(2, '0')} at byte ${i}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], `raw control character in src/ (likely makes the file binary to git):\n${offenders.join('\n')}`);
+});
+
 test('no source file contains a non-ASCII string literal', () => {
   const offenders: string[] = [];
   for (const file of sourceFiles('src')) {
