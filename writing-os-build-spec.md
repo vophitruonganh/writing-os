@@ -118,12 +118,39 @@ stack self-hosted (GitLab, GLM 5.1/5.2), team 30–80 người (Dev/BA/PO/QA/UX)
                             ▼
 │ GITLAB CI — chạy lại `wos lint` trên mỗi MR chạm i18n files │
 │ (enforcement point cuối). `wos delivery validate` CI job:   │
-│ chưa build, xem mục 3 và §4.5 -- Phase E                    │
+│ `ci/gitlab-wos-delivery.yml` (Phase E, task E3) — xem giới  │
+│ hạn của lớp bù này ở §4.5                                   │
 ```
 
 **Enforcement chỉ có một điểm chặn: CI.** Hook `PostToolUse` ở local là **cảnh báo**, không block.
 Lý do: dev thêm key i18n liên tục trong lúc code; hook block sẽ khiến người ta tắt plugin trong
 tuần đầu. Cổng chặn phải ở nơi không tắt được, tức là CI.
+
+**`ci/gitlab-wos-delivery.yml` (Phase E) re-run `wos delivery validate` độc lập trên MR.** Job
+chỉ chạy trên `merge_request_event` chạm `locales/**/*` hoặc `writing/**/*`, giống job lint. Nó
+cần hai thứ mà một checkout CI sạch không có sẵn:
+
+- **Run id.** Đọc từ trailer `Wos-Run-Id: <id>` ở commit cuối của MR, lấy qua biến dựng sẵn
+  `$CI_COMMIT_MESSAGE`. Chọn commit trailer thay vì CI/CD variable ở cấp project hay MR vì
+  variable đó chỉ tới được pipeline khi ai đó gõ tay vào form "Run pipeline" — đúng kiểu bước có
+  thể tắt mà nguyên tắc "CI là điểm chặn không tắt được" ở trên cấm. Trailer đi kèm commit miễn
+  phí, không cần cấu hình gì ở phía GitLab.
+- **Bằng chứng của run.** `.wos/run/<id>/` là thư mục kernel sở hữu và **gitignored** (§4.5) —
+  checkout CI không bao giờ có nó. Quy ước duy nhất bù cho việc này: trước khi mở MR, copy
+  `.wos/run/<id>/` cùng `copy-brief.json` và `copy-contract.json` đã dùng vào
+  `writing/delivery/<id>/{run,brief.json,contract.json}` và commit thư mục đó. Đây là ngoại lệ
+  hẹp, có chủ đích — đúng một run của đúng một MR được commit, không phải biến `.wos/` thành nơi
+  lưu trữ lâu dài.
+
+MR chạm i18n mà không có trailer, hoặc trailer trỏ tới run chưa commit bằng chứng, job **fail**
+thay vì skip — im lặng bỏ qua job là cách một `QUALIFIED` chưa kiểm chứng lọt qua. Job exit đúng
+mã của `wos delivery validate` (0 chỉ khi `QUALIFIED`, xem §4.5), không có `| tee` che mã thoát.
+
+**Giới hạn còn lại** không phải "sáu điều kiện CI không thấy được" nữa — CI chạy
+`wos delivery validate` trên toàn bộ run directory đã commit nên tính lại được cả mười bốn
+condition. Giới hạn là: CI chỉ tính lại được **từ đúng bytes nó nhận**, nên bằng chứng bị làm
+giả một cách tự nhất quán **trước khi** commit vẫn qua được — cùng khoảng hở tamper-evidence,
+không phải tamper-proofing, đã nêu ở §4.5.
 
 ---
 
@@ -307,20 +334,31 @@ bị chặn ở ba condition: `manifest/intact`, `lint/covers-current-candidates
 candidate, nên chỉ sửa manifest là chưa đủ. Một lần đo trước đó cho kết quả ngược lại, nhưng
 lần đó chạy trên thư mục run chưa được dọn sạch nên không dùng làm bằng chứng được.
 
-Kết luận đúng mức: khoảng hở cấu trúc còn đó, chưa có đường khai thác nào tái hiện được, và
-lớp bù ở CI vẫn chỉ bù được một phần (xem ngay dưới). Đóng nó lại vẫn nằm trong Phase E.
+Kết luận đúng mức: khoảng hở cấu trúc còn đó, chưa có đường khai thác nào tái hiện được. Đóng
+nó lại nghĩa là lưu hash của chính `manifest.json` ra ngoài thư mục nó mô tả — **quyết định hoãn
+việc này có chủ đích (Phase E–F).** Chưa ai tái hiện được một phép giả mạo thành công, nên thêm
+một file hash thứ hai lúc này là hardening đầu cơ nhắm vào một cuộc tấn công chưa ai chứng minh
+được, và bản thân nó cũng không đạt tới tamper-proof — chỉ dời khoảng hở tự-chứng-thực sang một
+file khác. Việc thật sự thêm giá trị đo được là để CI tự tính lại verdict một cách độc lập, đó
+là task E3 ngay dưới đây. Xem lại quyết định này nếu một đường khai thác thật xuất hiện.
 
-**Lớp bù ở CI chỉ bù được một phần, và phần nào thì phải nói rõ.** CI chạy lại `wos lint` độc
-lập trên corpus của MR, nên nó tái dựng được các điều kiện họ `lint/*`. Nó **không** tái dựng
-`budget/checked-and-within-limit`, `budget/covers-current-candidates`, `curator/reviewed`,
-`curator/all-resolved`, `lint/repair-rounds-within-cap`, và
-`candidates/all-contract-locales-present` — sáu điều kiện này chỉ tồn tại trong run directory,
-nên với chúng manifest là lớp duy nhất. Câu "một run bị làm giả không mua được gì ở bước sau"
-chỉ đúng cho nhóm lint.
+**Lớp bù ở CI (Phase E, task E3) rộng hơn bản đầu, và giới hạn còn lại phải nói rõ.**
+`ci/gitlab-wos-delivery.yml` không chỉ chạy lại `wos lint` — nó chạy lại **toàn bộ**
+`wos delivery validate` trên run directory được commit vào MR (`writing/delivery/<id>/run/`,
+xem mục 3), nên cả mười bốn condition ở bảng trên đều được CI tự tính lại, kể cả sáu condition
+từng chỉ sống trong run directory (`budget/*`, `curator/*`, `lint/repair-rounds-within-cap`,
+`candidates/all-contract-locales-present`). Câu "một run bị làm giả không mua được gì ở bước
+sau" giờ đúng cho cả mười bốn condition, không chỉ nhóm lint — miễn là run directory CI thấy
+đúng là run directory kernel đã ghi.
 
-Đóng khoảng hở này cần lưu hash của chính `manifest.json` ra ngoài thư mục nó mô tả — việc đó
-nằm ở Phase E cùng với job `wos delivery validate` trên CI. Trước khi có cả hai, đây là giới
-hạn đã biết và đã đo, không phải điều chưa nghĩ tới.
+**Nhưng đây vẫn không phải tamper-proofing, và giới hạn đã đổi chỗ chứ chưa biến mất.** CI tính
+lại verdict từ đúng bytes đã commit — nếu bytes đó đã bị làm giả một cách tự nhất quán (file và
+`manifest.json` cùng bị sửa khớp nhau) **trước khi** commit, CI tính lại trên cùng input giả đó
+vẫn ra cùng verdict giả, vì kernel không có gì để so sánh ngoài chính bytes nó nhận — đúng khoảng
+hở cấu trúc đã nêu ở trên, chỉ là bây giờ phải giả mạo xong rồi mới commit thay vì tự phán ở máy
+riêng không ai thấy. Cái CI thật sự thêm là hai việc khác: verdict không còn là điều một agent tự
+báo cáo mà không ai tính lại, và toàn bộ run directory giờ nằm trong diff của MR để người review
+đọc được — cả hai đều không tồn tại trước E3.
 
 ```
 .wos/run/<id>/

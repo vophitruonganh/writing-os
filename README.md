@@ -42,3 +42,22 @@ to adopt the gate incrementally on an existing corpus. The job passes `--baselin
 whenever `writing/lint-baseline.json` exists, so the same template serves a clean new product
 (no baseline, gate at error immediately) and a brownfield rollout (baseline narrows over time)
 without editing the job.
+
+A second template, `ci/gitlab-wos-delivery.yml`, re-derives the `wos delivery validate` verdict
+independently instead of trusting what an agent reported locally:
+
+```yaml
+include:
+  - project: "your-group/writing-os"
+    ref: main
+    file: "/ci/gitlab-wos-delivery.yml"
+```
+
+The `wos-delivery` job needs two things a fresh CI checkout does not have by default: the run id,
+and the run directory's evidence. It reads the run id from a `Wos-Run-Id: <id>` trailer on the
+merge request's last commit, and it expects the finished run to have been committed to
+`writing/delivery/<id>/{run,brief.json,contract.json}` before the MR was opened (see the
+template's own header for why a commit trailer was chosen over a CI/CD variable, and why that one
+delivery's evidence is committed while `.wos/run/` otherwise stays gitignored). A merge request
+that touches i18n but carries neither fails the job rather than being silently skipped, and the
+job fails the pipeline on any verdict other than `QUALIFIED`.
