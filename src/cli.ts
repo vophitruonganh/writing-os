@@ -1,5 +1,5 @@
-import { realpathSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { InputError } from './errors.ts';
 import { emit, makeEnvelope, type Finding } from './envelope.ts';
@@ -92,6 +92,15 @@ export function requireStrings(repeatedFlags: Record<string, string[]>, name: st
   return values;
 }
 
+// Every `--out` names a file the caller wants written, and the directory
+// holding it is an implementation detail of that path, not a separate thing
+// the caller is asking for. Without this, both plugin commands failed on
+// their very first run against any product: `/copy-learn` and `/copy-audit`
+// build into `.wos/copy-<name>/index.db`, whose parent has never existed yet.
+function ensureParentDir(outPath: string): void {
+  mkdirSync(dirname(resolve(outPath)), { recursive: true });
+}
+
 export async function main(argv: string[]): Promise<number> {
   try {
     const { positionals, flags, repeatedFlags } = parseArgs(argv);
@@ -130,6 +139,7 @@ export async function main(argv: string[]): Promise<number> {
       // --bindings order.
       const bindingsPaths = requireStrings(repeatedFlags, 'bindings');
       const dbPath = requireString(flags, 'out');
+      ensureParentDir(dbPath);
       const envelope =
         bindingsPaths.length === 1
           ? buildIndex({ bindingsPath: bindingsPaths[0]!, dbPath })
@@ -186,6 +196,7 @@ export async function main(argv: string[]): Promise<number> {
         const bindings = loadBindings(bindingsPaths[0]!);
         const glossary = compileGlossary(bindings);
         if (typeof flags.out === 'string') {
+          ensureParentDir(flags.out);
           writeFileSync(flags.out, JSON.stringify(glossary, null, 2) + '\n');
           emit(
             makeEnvelope('glossary compile', [], {
@@ -272,6 +283,7 @@ export async function main(argv: string[]): Promise<number> {
     if (command === 'baseline write') {
       const bindingsPath = requireString(flags, 'bindings');
       const outPath = requireString(flags, 'out');
+      ensureParentDir(outPath);
       if (flags.prune !== undefined && flags.prune !== true) {
         throw new InputError('--prune takes no value');
       }
