@@ -514,7 +514,8 @@ plugin/
 │   └── plugin.json              # CHỈ file này ở đây — gotcha số 1
 ├── commands/
 │   ├── copy-generate.md         # Phase D — orchestrates mục 8 end to end
-│   └── copy-learn.md            # copy-audit/copy-why: chờ memory ledger, chưa phase nào build
+│   ├── copy-learn.md
+│   └── copy-why.md              # Phase F, task F2 — đọc glossary provenance + memory ledger
 ├── agents/
 │   ├── copy-writer.md
 │   └── copy-curator.md
@@ -535,12 +536,15 @@ marketplace/
     └── marketplace.json
 ```
 
-Cây trên là **trạng thái thật sau Phase D**, không phải dự định. Các chỗ lệch so với bản
-phác v1 đều có lý do: `copy-audit.md`/`copy-why.md` còn thiếu vì cả hai đọc `memory.jsonl`
-(mục 7.1) mà chưa phase nào ghi vào đó — hoãn có chủ đích, không phải bị bỏ sót; `domain-<pack>`
-chưa có pack domain nào để đóng gói; `dialog.md` đổi tên thành `confirmation-dialog.md` cho
-khớp component type trong `componentMap`; và `scripts/` vốn bị sót dù gotcha 4 đã giả định nó
-tồn tại.
+Cây trên là **trạng thái thật sau Phase F, task F2**, không phải dự định. Các chỗ lệch so với
+bản phác v1 đều có lý do: `copy-audit.md` còn thiếu vì task F3 (tổng hợp lint/drift/baseline
+slack, khác câu hỏi "tại sao chữ này" của F2) chưa build — hoãn có chủ đích, không phải bị bỏ
+sót; `copy-why.md` đã build ở task F2, đọc read-only cả glossary provenance
+(`wos glossary compile`) lẫn decision ledger (`writing/memory.jsonl`, mục 7.1, ghi bởi
+`wos delivery validate` từ task F1) — không có lệnh kernel nào lộ ledger ra ngoài nên command
+này tự đọc file JSONL trực tiếp; `domain-<pack>` chưa có pack domain nào để đóng gói;
+`dialog.md` đổi tên thành `confirmation-dialog.md` cho khớp component type trong
+`componentMap`; và `scripts/` vốn bị sót dù gotcha 4 đã giả định nó tồn tại.
 
 **Gotchas đã xác nhận từ docs (không được quên):**
 

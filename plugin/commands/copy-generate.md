@@ -191,9 +191,10 @@ never-actually-run verdict worthless (spec §4.5).
 
 ## 10. What this command does not do yet
 
-- **No learning-receipt write to `writing/memory.jsonl`.** No phase has built a memory-ledger
-  writer, for the same reason `/copy-audit` and `/copy-why` remain unbuilt: nothing reads or
-  writes that ledger yet. Tell the human the run id and the verdict instead of inventing an
-  entry format for a file no other command consumes.
+- **No ledger write from this command.** `wos delivery validate` (step 8) already appends the
+  receipt to `writing/memory.jsonl` itself, kernel-side, if `bindings.jsonc` has `ledger`
+  configured (spec §7.1, task F1) -- this command does not need to, and must not, write a
+  second one. `/copy-why` (task F2) is what reads it back later; `/copy-audit` (task F3)
+  remains unbuilt.
 - **No automatic evidence generation.** `BLOCKED_BY_EVIDENCE` always routes back to a human;
   this command has no path that manufactures evidence to get past it, on purpose.
