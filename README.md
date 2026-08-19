@@ -241,8 +241,8 @@ Plugin là lớp ngôn ngữ tự nhiên đặt lên trên. Bên dưới là CLI
 | `wos run start` / `status` / `submit` | Vòng đời phiên giao hàng |
 | `wos budget check` | Đo ngân sách ký tự, ghi bằng chứng vào phiên |
 | `wos delivery validate` | Tính verdict từ bằng chứng do kernel ghi |
-| `wos key check` | Kiểm quy ước đặt tên key và va chạm |
-| `wos mcp serve` | Mở kernel cho surface ngoài Claude Code |
+| `wos key check --key <key>` | Kiểm **một** key đề xuất: sai quy ước đặt tên, và có trùng chuỗi đã có không |
+| `wos mcp serve` | Mở kernel qua MCP cho surface ngoài Claude Code |
 
 Mã thoát: `0` đạt, `1` có vi phạm mức `error` sống sót qua baseline, `2` đầu vào sai. Nhóm lệnh
 `wos index *` mang tính thông tin nên **không bao giờ** exit `1` — finding là dữ liệu, không phải
@@ -253,6 +253,10 @@ Chạy thử ngay trên fixture của repo:
 ```bash
 node src/cli.ts index build --bindings tests/fixtures/corpus/writing/bindings.jsonc --out /tmp/wos.db
 ```
+
+Muốn so trôi chữ giữa nhiều sản phẩm thì truyền `--bindings` nhiều lần vào cùng một lệnh
+`wos glossary compile`. `wos mcp serve` nói giao thức MCP trên stdio — gửi `tools/list` vào là nó
+liệt kê tool, dùng được cho editor hay chatbot ngoài Claude Code.
 
 ---
 
@@ -275,6 +279,22 @@ Ngoài ra job `wos-delivery` cần một `wos run export` chưa được viết,
 `writing/delivery/<id>/` là quy ước làm tay có tài liệu, chưa phải tự động.
 
 ---
+
+## Nó đã được chứng minh tới đâu
+
+Nói trước để không ai lên kế hoạch dựa trên kỳ vọng sai.
+
+**Đã có cổng máy canh:** 457 test, `make lint` sạch. Mọi rule đều có fixture đúng và fixture sai đi
+kèm — rule chỉ tồn tại trong văn bản mà không có test thì coi như không tồn tại. Cấu trúc plugin bị
+ghim theo danh sách chính xác, xoá một component là suite đỏ chứ không phải plugin lặng lẽ teo đi.
+
+**Chưa chứng minh trên sản phẩm thật:** toàn bộ những gì ở trên chạy trên fixture, kể cả các phiên
+giao hàng giả mà verdict từ chối. Định nghĩa hoàn thành thật sự trong spec đòi ba thứ chưa có: một
+corpus sản phẩm thật, một máy thứ hai thật cài plugin từ marketplace, và một yêu cầu thật đi trọn
+đường brief → `QUALIFIED` → merge request.
+
+Ba rule còn treo chờ hiệu chỉnh trên corpus thật: `style/vi/no-word-by-word`,
+`i18n/expansion-ratio`, `content/vague-error`.
 
 ## Đọc tiếp
 

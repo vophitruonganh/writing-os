@@ -14,7 +14,9 @@ Two adversarial reviews attacked the verdict and found six ways to obtain `QUALI
 
 None of this is closed against the spec's real Definition of Done, which requires proof on a **real** product corpus, a real second machine, and one real request that actually goes brief → `QUALIFIED` → MR. That needs a pilot repo path, which nobody has supplied yet. Everything proven so far — including the forged-run fixtures the verdict rejects — is proven on fixtures, not a real product.
 
-Phases E and F have not started. Phase E turns the gate on for old products via `wos baseline write` and a ratchet. Phase F is cross-product drift plus the optional MCP server. `/copy-audit` and `/copy-why` also remain unbuilt: both would read a decision ledger (`writing/memory.jsonl`) that no phase has populated yet, so they were deferred out of Phase D rather than built against nothing.
+Phases E and F are complete too, and this paragraph used to claim otherwise -- it said they had not started long after they had, which is exactly the failure mode a stale "current state" section causes: a later session reads it, believes the feature is missing, and either rebuilds it or tells the user it does not exist. Re-verify by running the commands before trusting this text. What now exists and was smoke-tested by hand on 2026-08-19: the baseline ratchet (`wos baseline write | status`), cross-product drift (repeat `--bindings` on `wos glossary compile`), the decision ledger (`src/delivery/ledger.ts`, wired through `bindings.ledger`), the MCP server (`wos mcp serve`, answers `tools/list` over stdio), and both remaining commands, `/copy-audit` and `/copy-why`.
+
+`wos key check` takes `--key` and checks one proposed key at a time -- naming-pattern violations gate the exit code, near-duplicate collisions come back as `warn`. It is not a corpus-wide sweep, so calling it without `--key` exits 2.
 
 ## Commands
 
