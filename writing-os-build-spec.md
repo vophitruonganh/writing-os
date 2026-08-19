@@ -561,9 +561,8 @@ plugin/
 │   └── lint-if-i18n.sh          # gotcha 4 giả định thư mục này tồn tại
 └── README.md
 
-marketplace/
-└── .claude-plugin/
-    └── marketplace.json
+.claude-plugin/                  # ở GỐC REPO, không phải trong marketplace/
+└── marketplace.json
 ```
 
 Cây trên là **trạng thái thật sau Phase F, task F2**, không phải dự định. Các chỗ lệch so với
@@ -593,11 +592,19 @@ này tự đọc file JSONL trực tiếp; `domain-<pack>` chưa có pack domain
    phải JSONC như quy ước §4.1 của kernel. Thêm một dòng `//` vào hai file này không ra lỗi
    lint mà làm plugin không load được — im lặng, đúng kiểu gotcha 1. Có test chặn phản xạ
    thêm comment vào đây.
-7. Nguồn plugin dạng đường dẫn tương đối trong `marketplace.json` phải bắt đầu bằng `./` và
-   không được đi ra ngoài marketplace root bằng `../`. Vì `plugin/` và `marketplace/` là hai
-   thư mục ngang hàng ở gốc repo, marketplace root là `marketplace/` chứ không phải gốc repo,
-   nên `../plugin` vừa sai schema vừa bị cấm. Dùng source `git-subdir` — cách docs khuyến
-   nghị khi marketplace và plugin ở chung một repo.
+7. **`marketplace.json` phải nằm ở `.claude-plugin/marketplace.json` ngay GỐC REPO.**
+   `/plugin marketplace add <git-url>` clone repo rồi tìm đúng đường dẫn đó ở đỉnh bản clone.
+   Đặt nó trong một thư mục con (`marketplace/.claude-plugin/…`) thì không tìm thấy gì cả và
+   lệnh add hỏng thẳng. Repo này từng đặt sai như vậy từ Phase C tới 2026-08-19 mà không test
+   nào bắt được — vì bước duy nhất phát hiện ra nó là cài trên máy thứ hai, đúng cái hạng mục
+   DoD chưa ai chạy. Bài học chung: gotcha nào chỉ lộ ra ở bước chưa có cổng thì phải coi là
+   **chưa được kiểm chứng**, đừng coi là đã đúng vì suite xanh.
+
+   Hệ quả tốt: marketplace root giờ là gốc repo, nên `plugin/` nằm bên trong nó và nguồn plugin
+   dùng được đường dẫn tương đối `./plugin` (bắt đầu bằng `./`, không `../` — hợp lệ). Không
+   cần `git-subdir` nữa; `git-subdir` chỉ dành cho trường hợp plugin nằm NGOÀI marketplace root,
+   và nó bắt Claude Code clone lại chính repo đó lần thứ hai để với tới một thư mục con của
+   chính mình.
 
 **Đã đối chiếu ngày 2026-08-13** với https://code.claude.com/docs/en/plugins-reference và
 https://code.claude.com/docs/en/plugin-marketplaces: cả năm gotcha 1–5 còn nguyên giá trị,
@@ -605,10 +612,10 @@ nguyên văn. Mỗi phase chạm plugin phải đối chiếu lại trước khi
 còn tiến hóa — và **ghi kết quả đối chiếu vào mục này**, không để nó nằm trong transcript của
 một lần chạy rồi mất.
 
-*URL trong `marketplace.json` đã trỏ về remote thật `https://github.com/vophitruonganh/writing-os.git`
-(thay ngày 2026-08-19, sau khi repo được push lên GitHub). Repo hiện là **public**, nên
-`/plugin marketplace add` chạy được mà không cần xác thực — tiện cho việc cài, nhưng nghĩa là
-`marketplace/` không còn là marketplace nội bộ như tên gọi của nó nữa.*
+*Repo đã có remote thật `https://github.com/vophitruonganh/writing-os.git` và hiện là **public**,
+nên `/plugin marketplace add` chạy được mà không cần xác thực. Sau khi manifest chuyển lên gốc
+repo (2026-08-19), entry plugin dùng nguồn tương đối `./plugin` nên trong `marketplace.json`
+không còn URL nào phải bảo trì khi repo đổi chỗ.*
 
 *Lưu ý chưa giải quyết: hai template trong `ci/` dùng `include: project:` của GitLab CI, chỉ hoạt
 động khi repo template nằm trên cùng một instance GitLab với repo sản phẩm. Kernel giờ ở GitHub,

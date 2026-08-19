@@ -41,9 +41,8 @@ fails the suite here rather than failing in a user's editor later.
 
 ## Install from the marketplace
 
-This repository's `marketplace/` directory is the plugin marketplace, and
-[`marketplace/.claude-plugin/marketplace.json`](../marketplace/.claude-plugin/marketplace.json)
-now points at the real remote, so no edit is needed before installing:
+The marketplace manifest is [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json)
+at the repository root, which is where `/plugin marketplace add` looks:
 
 ```bash
 /plugin marketplace add https://github.com/vophitruonganh/writing-os.git
@@ -51,22 +50,24 @@ now points at the real remote, so no edit is needed before installing:
 /reload-plugins   # only if the install summary asks for it
 ```
 
-The repository is public, so `/plugin marketplace add` needs no authentication. That makes
-installing easy and makes `marketplace/`'s own description ("private marketplace") inaccurate --
-reconcile the two if the repo ever goes private.
+The repository is public, so `/plugin marketplace add` needs no authentication.
 
 **Manual verification, not automatable from this repo:** install the plugin from the marketplace
 on a second machine and confirm the `PostToolUse` hook fires on an i18n file edit there. That is
 the spec's stated Phase C Definition of Done; the remote now exists, the second machine still has
 to be a real one.
 
-## Why the plugin references the kernel via `git-subdir`, not a relative path
+## Why the manifest sits at the repository root
 
-`marketplace.json` lives at `marketplace/.claude-plugin/marketplace.json`, so the marketplace
-root — the directory Claude Code resolves relative plugin sources against — is `marketplace/`,
-not the repository root. A relative source can't reach `plugin/`, which sits outside that root as
-a sibling directory, and the plugin sources reference documents this explicitly: relative paths
-must start with `./` and must not traverse outside the marketplace root via `../`. The
-`git-subdir` source type is built for exactly this shape — a marketplace and the plugin(s) it
-lists living in the same repository, with the plugin outside the marketplace root — so the
-marketplace entry above uses it instead.
+It used to live at `marketplace/.claude-plugin/marketplace.json`, and that was wrong in a way no
+test caught: `/plugin marketplace add <git-url>` clones the repo and looks for
+`.claude-plugin/marketplace.json` **at the top of the clone**. A manifest one directory down is
+not found at all, so the add fails outright — the plugin was never installable by the commands
+this repo told people to run, and nobody noticed because installing was the one step that could
+only be checked on a second machine.
+
+Moving it up also dissolves the reason the entry used a `git-subdir` source. The marketplace root
+is now the repository root, `plugin/` lives inside it, and a relative source is legal — it must
+start with `./` and must not escape the root with `../`, and `./plugin` does neither. That reuses
+the tree Claude Code has already cloned instead of cloning the same repository a second time to
+reach a subdirectory of itself.

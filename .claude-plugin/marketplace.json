@@ -3,17 +3,12 @@
   "owner": {
     "name": "writing-os maintainers"
   },
-  "description": "Private marketplace for the writing-os Claude Code plugin.",
+  "description": "Marketplace for the writing-os Claude Code plugin.",
   "plugins": [
     {
       "name": "writing-os",
       "description": "Natural-language writer/curator agents, copy pattern and style skills, and a warning-only i18n lint hook, all backed by the wos kernel.",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/vophitruonganh/writing-os.git",
-        "path": "./plugin",
-        "ref": "main"
-      }
+      "source": "./plugin"
     }
   ]
 }

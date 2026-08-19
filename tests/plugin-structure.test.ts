@@ -18,7 +18,12 @@ import { join } from 'node:path';
 
 const PLUGIN_ROOT = 'plugin';
 const CLAUDE_PLUGIN_DIR = join(PLUGIN_ROOT, '.claude-plugin');
-const MARKETPLACE_ROOT = 'marketplace';
+// The marketplace root is the repository root: `/plugin marketplace add <git-url>`
+// looks for `.claude-plugin/marketplace.json` at the top of the cloned repo, so a
+// manifest parked in a `marketplace/` subdirectory is never found at all -- the add
+// fails outright rather than loading something wrong. That also puts `plugin/` inside
+// the marketplace root, which is why the entry can use a plain `./plugin` source.
+const MARKETPLACE_ROOT = '.';
 
 type PluginManifest = {
   name?: unknown;
@@ -248,7 +253,7 @@ test('marketplace.json plugin entries declare a valid source shape', () => {
   }
 });
 
-test('marketplace/.claude-plugin/ contains only marketplace.json', () => {
+test('.claude-plugin/ at the repo root contains only marketplace.json', () => {
   const dir = join(MARKETPLACE_ROOT, '.claude-plugin');
   assert.deepEqual(listEntries(dir), ['marketplace.json']);
 });
