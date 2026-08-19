@@ -41,21 +41,24 @@ fails the suite here rather than failing in a user's editor later.
 
 ## Install from the marketplace
 
-This repository's `marketplace/` directory is a private plugin marketplace. Once this repo has a
-real self-hosted GitLab remote, replace the placeholder URL in
+This repository's `marketplace/` directory is the plugin marketplace, and
 [`marketplace/.claude-plugin/marketplace.json`](../marketplace/.claude-plugin/marketplace.json)
-(`https://gitlab.example.com/your-group/writing-os.git`) with that remote, then:
+now points at the real remote, so no edit is needed before installing:
 
 ```bash
-/plugin marketplace add https://<your-gitlab-host>/<your-group>/writing-os.git
+/plugin marketplace add https://github.com/vophitruonganh/writing-os.git
 /plugin install writing-os@writing-os-marketplace
 /reload-plugins   # only if the install summary asks for it
 ```
 
+The repository is public, so `/plugin marketplace add` needs no authentication. That makes
+installing easy and makes `marketplace/`'s own description ("private marketplace") inaccurate --
+reconcile the two if the repo ever goes private.
+
 **Manual verification, not automatable from this repo:** install the plugin from the marketplace
 on a second machine and confirm the `PostToolUse` hook fires on an i18n file edit there. That is
-the spec's stated Phase C Definition of Done and needs a real second machine plus a real GitLab
-remote — neither exists inside this development environment.
+the spec's stated Phase C Definition of Done; the remote now exists, the second machine still has
+to be a real one.
 
 ## Why the plugin references the kernel via `git-subdir`, not a relative path
 

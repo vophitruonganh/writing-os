@@ -605,9 +605,15 @@ nguyên văn. Mỗi phase chạm plugin phải đối chiếu lại trước khi
 còn tiến hóa — và **ghi kết quả đối chiếu vào mục này**, không để nó nằm trong transcript của
 một lần chạy rồi mất.
 
-*URL trong `marketplace.json` hiện là placeholder (`gitlab.example.com/your-group/writing-os`)
-cho tới khi repo có remote GitLab self-hosted thật. Phải thay trước khi ai đó chạy
-`/plugin marketplace add`.*
+*URL trong `marketplace.json` đã trỏ về remote thật `https://github.com/vophitruonganh/writing-os.git`
+(thay ngày 2026-08-19, sau khi repo được push lên GitHub). Repo hiện là **public**, nên
+`/plugin marketplace add` chạy được mà không cần xác thực — tiện cho việc cài, nhưng nghĩa là
+`marketplace/` không còn là marketplace nội bộ như tên gọi của nó nữa.*
+
+*Lưu ý chưa giải quyết: hai template trong `ci/` dùng `include: project:` của GitLab CI, chỉ hoạt
+động khi repo template nằm trên cùng một instance GitLab với repo sản phẩm. Kernel giờ ở GitHub,
+nên đường dẫn `include` đó chưa dùng được như đang viết. Cách nào cũng được — mirror repo sang
+GitLab, hay đổi template sang `include: remote:` — nhưng phải chọn trước khi bật cổng CI thật.*
 
 ### 5.2 Agents
 
