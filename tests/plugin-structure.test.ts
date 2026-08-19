@@ -320,3 +320,46 @@ test('the structure gate can fail -- planting a stray file inside .claude-plugin
   assert.ok(entries.length >= 1);
   assert.ok(!entries.includes('agents'), 'sanity check would have failed if agents/ were nested here');
 });
+
+// The plugin ships the kernel inside itself (`plugin/bin/`), so a consumer
+// installs one thing and nothing else. That only works while the bundle stays
+// in step with `src/` -- a stale bundle would dispatch an older command set
+// and fail in the user's editor, not here, which is the wrong place to find
+// out. `make bundle` refreshes it; these tests fail when someone forgets.
+test('the plugin ships a runnable kernel', () => {
+  assert.ok(
+    existsSync('plugin/bin/cli.js'),
+    'plugin/bin/cli.js is missing -- run `make bundle`',
+  );
+});
+
+test('the bundled kernel dispatches every command the source does', () => {
+  const source = readFileSync('src/cli.ts', 'utf8');
+  const bundled = readFileSync('plugin/bin/cli.js', 'utf8');
+  const commands = [...source.matchAll(/command === '([a-z]+(?: [a-z]+)?)'/g)].map((m) => m[1]!);
+  assert.ok(commands.length >= 10, 'parsed too few commands from src/cli.ts');
+  const missing = commands.filter((c) => !bundled.includes(`'${c}'`) && !bundled.includes(`"${c}"`));
+  assert.deepEqual(missing, [], 'the bundled kernel is stale -- run `make bundle`');
+});
+
+test('the bundled kernel needs nothing from node_modules', () => {
+  // Zero runtime dependencies is what makes bundling viable at all: the whole
+  // kernel is a tree of .js files importing only node: builtins.
+  const offenders: string[] = [];
+  for (const file of readdirSync('plugin/bin')) {
+    if (!file.endsWith('.js')) continue;
+    const source = readFileSync(join('plugin/bin', file), 'utf8');
+    for (const match of source.matchAll(/from\s+['"]([^.'"][^'"]*)['"]/g)) {
+      if (!match[1]!.startsWith('node:')) offenders.push(`${file}: ${match[1]}`);
+    }
+  }
+  assert.deepEqual(offenders, [], 'the bundled kernel imports something outside node: builtins');
+});
+
+test('the edit hook runs the bundled kernel, not a globally installed one', () => {
+  const script = readFileSync('plugin/scripts/lint-if-i18n.sh', 'utf8');
+  assert.ok(
+    /WOS_BIN="\$\{WOS_BIN:-node .*bin\/cli\.js\}"/.test(script),
+    'the hook should default to the kernel shipped inside the plugin',
+  );
+});

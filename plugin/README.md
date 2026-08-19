@@ -15,7 +15,8 @@ Phase C is complete. This directory holds:
 - `skills/copy-patterns/`, `skills/style-en/`, `skills/style-vi/` — pattern references and
   per-locale conventions the linter cannot check
 - `hooks/hooks.json`, `scripts/lint-if-i18n.sh` — the `PostToolUse` edit hook
-- `commands/copy-learn.md` — the brownfield glossary-ratification workflow
+- `commands/` — `copy-learn`, `copy-generate`, `copy-audit`, `copy-why`
+- `bin/` — the compiled kernel, shipped with the plugin so there is nothing else to install
 
 `tests/plugin-structure.test.ts` at the repo root gates every one of these against the shape
 Claude Code actually requires (component directories at `plugin/`, never nested inside
@@ -25,13 +26,18 @@ script path prefixed with `${CLAUDE_PLUGIN_ROOT}`). The agent, skill, and comman
 for shape — deleting a file out of this directory fails the suite instead of silently shrinking
 the plugin, and adding one requires updating that list in the same commit.
 
-## Prerequisite: the `wos` kernel must be resolvable
+## The kernel ships inside this plugin
 
-Neither the agents nor the hook work from a bare `/plugin install` in a repo that doesn't also
-have this kernel available. The hook shells out to `npx --no-install wos` (see
-`lint-if-i18n.sh`), and both `copy-writer.md` and `copy-curator.md` shell out to `wos context`
-directly. The consuming repo needs `wos` installed as a dependency (so `npx --no-install`
-resolves it) before either the hook or the agents will do anything but fail.
+There is nothing to install alongside it. `bin/` holds the compiled kernel, and every command,
+agent and the edit hook invoke it as `node "$CLAUDE_PLUGIN_ROOT/bin/cli.js"`. This is only
+possible because the kernel has zero runtime dependencies (spec principle 7): the whole thing is
+a tree of `.js` files importing nothing but `node:` builtins, so bundling it pulls in no
+`node_modules` and no install step. It needs Node 24 or newer, the same as the kernel itself.
+
+`make bundle` rebuilds `bin/` from `src/`. Two tests in `tests/plugin-structure.test.ts` stop
+that copy going stale: one asserts the bundled kernel dispatches every command `src/cli.ts`
+does, the other asserts nothing in `bin/` imports outside `node:`. A forgotten `make bundle`
+fails the suite here rather than failing in a user's editor later.
 
 ## Install from the marketplace
 

@@ -6,6 +6,10 @@ description: Audit a product's current copy state -- run `wos lint`, `wos index 
 argument-hint: "[path to writing/bindings.jsonc, default writing/bindings.jsonc]"
 ---
 
+> **Chạy kernel.** `wos` được đóng gói sẵn trong plugin này, không phải cài gì thêm.
+> Mọi lệnh viết `wos …` bên dưới thực chất chạy là:
+> `node "$CLAUDE_PLUGIN_ROOT/bin/cli.js" …`
+
 This command answers "where does this product's copy stand today?" by running three
 kernel commands that already exist and already produce this data -- `wos lint`,
 `wos index report`, `wos baseline status` -- and turning their output into one summary a

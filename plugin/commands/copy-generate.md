@@ -7,6 +7,10 @@ description: Run the Phase D delivery pipeline end to end -- open a run, ground 
 argument-hint: "[path to copy-brief.json]"
 ---
 
+> **Chạy kernel.** `wos` được đóng gói sẵn trong plugin này, không phải cài gì thêm.
+> Mọi lệnh viết `wos …` bên dưới thực chất chạy là:
+> `node "$CLAUDE_PLUGIN_ROOT/bin/cli.js" …`
+
 This command orchestrates spec §8's delivery pipeline. Read spec §2 principle 1 and §4.5
 before running this the first time -- everything below exists because the kernel, not you,
 has to own every artefact the final verdict depends on.

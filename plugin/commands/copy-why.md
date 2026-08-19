@@ -6,6 +6,10 @@ description: Answer "why is this the wording?" from two kernel-owned sources -- 
 argument-hint: "<glossary term id, or brief id, or run id> [path to bindings.jsonc, default writing/bindings.jsonc]"
 ---
 
+> **Chạy kernel.** `wos` được đóng gói sẵn trong plugin này, không phải cài gì thêm.
+> Mọi lệnh viết `wos …` bên dưới thực chất chạy là:
+> `node "$CLAUDE_PLUGIN_ROOT/bin/cli.js" …`
+
 This command is read-only. It never edits `writing/glossary*.jsonc` or `writing/memory.jsonl`
 -- if the human's real question is "this should change," that is `/copy-learn` (for the
 glossary) or a fresh `/copy-generate` (for a delivery), not this one. Its only job is to trace

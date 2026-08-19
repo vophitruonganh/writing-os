@@ -25,7 +25,7 @@
 # product repo the default resolves the dependency npm ci already installed;
 # --no-install keeps that resolution offline so an edit-time hook can never
 # quietly trigger a network install.
-WOS_BIN="${WOS_BIN:-npx --no-install wos}"
+WOS_BIN="${WOS_BIN:-node ${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}/bin/cli.js}"
 
 # Deliberately not `set -e`: wos lint's own exit codes (1 = findings, 2 =
 # invalid input) are expected control flow here, not failures to abort on.

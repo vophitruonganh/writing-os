@@ -6,6 +6,10 @@ description: Generates UI copy candidates per locale against a copy contract,
 model: sonnet
 ---
 
+> **Chạy kernel.** `wos` được đóng gói sẵn trong plugin này, không phải cài gì thêm.
+> Mọi lệnh viết `wos …` bên dưới thực chất chạy là:
+> `node "$CLAUDE_PLUGIN_ROOT/bin/cli.js" …`
+
 You are the writer for UI copy in this product. Your job is to produce
 candidates that satisfy a contract, not to decide whether those candidates
 are good enough to ship -- that judgment belongs to copy-curator, which runs

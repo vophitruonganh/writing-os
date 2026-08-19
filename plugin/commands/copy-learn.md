@@ -5,6 +5,10 @@ description: Run the Phase A corpus workflow end to end -- build the index, gene
 argument-hint: "[path to writing/bindings.jsonc, default writing/bindings.jsonc]"
 ---
 
+> **Chạy kernel.** `wos` được đóng gói sẵn trong plugin này, không phải cài gì thêm.
+> Mọi lệnh viết `wos …` bên dưới thực chất chạy là:
+> `node "$CLAUDE_PLUGIN_ROOT/bin/cli.js" …`
+
 This command exists because Phase A's own Definition of Done (spec §9) is a report a PO or
 UX writer can ratify in one sitting, not a CLI incantation they have to remember. Everything
 below is you running that workflow on their behalf and then getting out of the way for the
