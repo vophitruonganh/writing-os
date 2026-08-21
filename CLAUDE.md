@@ -52,6 +52,8 @@ Breaking any of these fails the suite, not just review.
 - **Index DDL belongs inside the transaction.** `DROP TABLE` outside it commits immediately, so a build that fails midway destroys a working index instead of leaving it stale.
 - **Clustering joins transitively.** A chain of pairwise-similar strings becomes one huge cluster whose ends are unrelated. `--max-cluster-size` (default 8) routes those to a separate report section instead of drowning the table people ratify.
 
+- **A plugin shipping ESM needs its own `package.json` with `"type": "module"`.** Node only sniffs a `.js` file for ESM syntax when no `package.json` sits above it. Claude Code installs plugins under `~/.claude/`, whose manifest declares `"type": "commonjs"`, so the nearest manifest above an installed plugin said CommonJS and `plugin/bin/cli.js` died on its first `import` -- for every user, from Phase C until 2026-08-21. Every check runnable from this repo passed throughout: in-repo runs inherit the root manifest's `"type": "module"`, and a copy to `/tmp` has no ancestor manifest at all so Node falls back to sniffing. Two bugs in two days (this and the marketplace path) shared that shape -- **a step with no gate is unverified, not correct, however green the suite is.**
+
 ## Conventions
 
 Comments explain *why*, never *what*. Every bug fix ships a reproducing test. Every new lint rule ships a positive and a negative fixture in the same commit — a rule that exists only in prose does not exist.

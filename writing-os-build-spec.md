@@ -586,6 +586,24 @@ này tự đọc file JSONL trực tiếp; `domain-<pack>` chưa có pack domain
 5. Plugin agents không hỗ trợ `hooks`, `mcpServers`, `permissionMode` trong frontmatter
    (security). Dùng `disallowedTools`.
 
+**Gotcha 8, phát hiện 2026-08-21 khi cài plugin lên máy thật lần đầu:**
+
+8. **Plugin nào ship code ESM phải có `package.json` riêng khai `"type": "module"`.**
+   Node chỉ đoán ESM từ cú pháp khi KHÔNG tìm thấy `package.json` nào ở trên. Có một cái
+   rồi thì trường `type` của nó quyết định. Claude Code cài plugin vào
+   `~/.claude/plugins/cache/…`, mà `~/.claude/package.json` khai `"type": "commonjs"` —
+   nên manifest gần nhất phía trên plugin nói CommonJS và kernel chết ngay dòng `import`
+   đầu tiên.
+
+   Lớp lỗi này giống hệt gotcha 7: chỉ lộ ra ở **bước cài trên máy thật**, bước duy nhất
+   chưa có cổng. Chạy `plugin/bin/cli.js` từ trong repo thì luôn xanh, vì `package.json`
+   gốc repo tình cờ khai `"type": "module"`; copy sang `/tmp` cũng xanh, vì ở đó không có
+   `package.json` tổ tiên nên Node quay về tự đoán. Hai cách kiểm sẵn có đều nói "được".
+
+   Có test tái hiện: dựng đúng layout cài đặt (một `package.json` CommonJS ở trên, plugin
+   ở dưới), chạy `cli.js`, và đòi ra được envelope của kernel chứ không phải lỗi load ES
+   module. Đã chứng minh đỏ trước khi vá.
+
 **Hai gotcha bổ sung, phát hiện khi đối chiếu docs thật lúc build Phase C:**
 
 6. `plugin.json` và `marketplace.json` được Claude Code parse là **JSON nghiêm ngặt**, không

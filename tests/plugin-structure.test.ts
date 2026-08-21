@@ -13,8 +13,10 @@
 // passing silently after the real files never arrive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 
 const PLUGIN_ROOT = 'plugin';
 const CLAUDE_PLUGIN_DIR = join(PLUGIN_ROOT, '.claude-plugin');
@@ -367,4 +369,50 @@ test('the edit hook runs the bundled kernel, not a globally installed one', () =
     /WOS_BIN="\$\{WOS_BIN:-node .*bin\/cli\.js\}"/.test(script),
     'the hook should default to the kernel shipped inside the plugin',
   );
+});
+
+// The bundled kernel is ESM. Node only falls back to sniffing a .js file for
+// ESM syntax when it finds NO package.json above it -- once one exists, its
+// `type` field decides, and a missing `type` (or `"commonjs"`) makes every
+// `import` a syntax error. Claude Code installs plugins under `~/.claude/`,
+// which ships its own `package.json` declaring `"type": "commonjs"`, so the
+// nearest manifest above an installed plugin says CommonJS and the kernel dies
+// on its first line. Running the same tree out of a directory with no
+// package.json ancestor -- a scratch copy, or this repo, whose root manifest
+// happens to say `"type": "module"` -- passes, which is exactly why this went
+// unnoticed until someone installed it for real.
+test('the bundled kernel runs even when the nearest package.json above it says commonjs', () => {
+  const home = mkdtempSync(join(tmpdir(), 'wos-plugin-cjs-'));
+  try {
+    // Reproduce the install layout: a CommonJS manifest above the plugin copy.
+    writeFileSync(join(home, 'package.json'), '{"name":"claude-home","type":"commonjs"}\n');
+    const installed = join(home, 'plugins', 'cache', 'm', 'writing-os', '0.1.0');
+    mkdirSync(installed, { recursive: true });
+    cpSync(PLUGIN_ROOT, installed, { recursive: true });
+
+    // `lint` with no --bindings is an input error: the kernel is expected to
+    // emit its ERROR envelope. Anything about failing to load an ES module
+    // means it never got far enough to parse flags at all.
+    const run = spawnSync(process.execPath, [join(installed, 'bin', 'cli.js'), 'lint'], {
+      encoding: 'utf8',
+    });
+    const output = `${run.stdout}${run.stderr}`;
+    assert.ok(
+      !/Failed to load the ES module|Cannot use import statement/.test(output),
+      `the installed plugin could not load its own kernel:\n${output}`,
+    );
+    assert.match(output, /"verdict": "ERROR"/, `expected the kernel's error envelope, got:\n${output}`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('plugin/package.json declares type module and pulls in no dependencies', () => {
+  const manifestPath = join(PLUGIN_ROOT, 'package.json');
+  assert.ok(existsSync(manifestPath), 'the plugin needs its own package.json to pin ESM resolution');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+  assert.equal(manifest.type, 'module');
+  // A dependency here would reintroduce an install step and undo the whole
+  // reason the kernel can be bundled at all (spec principle 7).
+  assert.equal(manifest.dependencies, undefined, 'the bundled plugin must stay dependency-free');
 });

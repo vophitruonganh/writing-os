@@ -34,6 +34,12 @@ possible because the kernel has zero runtime dependencies (spec principle 7): th
 a tree of `.js` files importing nothing but `node:` builtins, so bundling it pulls in no
 `node_modules` and no install step. It needs Node 24 or newer, the same as the kernel itself.
 
+`package.json` here exists for exactly one reason: it declares `"type": "module"` so Node
+resolves the bundled `.js` files as ESM. Node only sniffs a file for ESM syntax when no
+`package.json` sits above it; Claude Code installs plugins under `~/.claude/`, whose own
+manifest says `"type": "commonjs"`, so without this file the kernel fails on its first
+`import` on every real install while passing every check runnable from this repo.
+
 `make bundle` rebuilds `bin/` from `src/`. Two tests in `tests/plugin-structure.test.ts` stop
 that copy going stale: one asserts the bundled kernel dispatches every command `src/cli.ts`
 does, the other asserts nothing in `bin/` imports outside `node:`. A forgotten `make bundle`

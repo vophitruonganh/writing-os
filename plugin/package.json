@@ -1,0 +1,5 @@
+{
+  "name": "writing-os-plugin-runtime",
+  "private": true,
+  "type": "module"
+}
